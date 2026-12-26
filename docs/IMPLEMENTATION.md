@@ -9529,17 +9529,57 @@ is not on the image. The playable copy is rebuilt from what is readable:
     threaten, charge, attack, jump and flinch clips for those paths to choose from.
     The forward kinematics of the clips on the boss's bind pose stand, walk, strike, jump and
     collapse like the medium scorpion.
-  - *Stage 4-1 boss loop* (`tools/monster-eye/patches.tsv`, `Patches()`, the last rebuild step:
-    bytes of readable objects, each row checked against the old bytes): cut 22's camera loops
-    44 -> 36 s for the final attack, `Trigger01_If_Final_Atk_Faild_TryAgain` should rewind the
-    boss (`Path4-1_22_boss41_F1`) to 36 s each time. It is a `TriggerOrLogic` of
-    `If_Boss_Is_NOT_Dead` (a NOT of the boss die condition, met from `Start`) and
-    `When_Event_Meet` (the camera's event at 43.98): met once, it never changes again, so its
-    action runs once; the boss clip played on to its end and stood still, its last weak points
-    (one of A3..A6 a pass, `Trigger06_ShowWhGroups`) never showed and the camera looped forever
-    (the user's game). Both entries are `When_Event_Meet` now: each failed final attack starts
-    again, a dead boss leaves by `Trigger02` to cut 23 (headless auto-aim: boss dead on the 4th
-    pass, cuts 23-1..23-6, stage end).
+  - *AND and OR* (`monoscripts.tsv` 315 / 498): `TriggerAndLogic` and `TriggerOrLogic` have the
+    same layout and were taken for each other. 315 is AND (a once-only "How to Play" page: its
+    animation event AND its counter at 0; `Invoke BossHP Test` AND `Boss HP <= 80%`), 498 is OR
+    (`Condition_1Por2P_Live`). Swapped, the pages came as soon as their cut was loaded (Stage 1-1's
+    dodge page at the bus instead of before the ride), cut 07's camera started three times and the
+    Stage 4-1 boss' try-again trigger fired once and never again (its row in `patches.tsv` went
+    with the mix-up). `Patches()` with `patches.tsv` stays the last rebuild step: bytes of readable
+    objects, each row checked against the old bytes.
+  - *"How to Play" pages* (level129 `UIInGameTutorial`: dodge, button, swimming, energy blast,
+    fight, weapon boxes, weak point; `TutorialSprites()`): eight NGUI atlases were lost
+    (sharedassets129:60-61, 130:127, 141-145), the pages were empty; 130:136 too, the warning
+    before a quick-time event (`_QTEAttentionMsg`: 0 button, 1 motion, 2 dodge). The widgets lie
+    exactly where `data/movies/how_to_play.avi` shows them: `Cut()` takes the poses, gauges, gun
+    and hands from its frames; the fight poses and the button page's hands are outlines traced
+    from the cabinet's video, the rest is painted, the words in English as on the cabinet. The
+    weak point page shows each stage's boss (Stage 1-2 from that movie, 1-1, 3 and 4-1 from
+    `op.avi`, decoded from its start: its index is wrong past 18 s). No video shows the weapon box
+    page: a guess.
+    Order: each atlas has its own material and render queue (`TutorialQueues`), as the overlay
+    camera stands amid the widgets and their distance orders nothing: the meters, the black and
+    blue screen (an atlas of their own, 130:146), the words and frame, the contents
+    (`patches.tsv` moves widgets between atlases). The contents' soft clip, which left them half
+    dimmed, is off. Slot 592, on 1463 UI widgets, is `TimeLineInitInfoBehavior` (each widget back
+    to its first place and colour as a timeline starts), not `ScoreObject`: without it the blue
+    screen was gone from the second page on.
+    Stage 1-1's cut 5 before the ride is the cabinet's close-up of Betty and Jack, with the Motion
+    Event warning (an event's last field `#<n>` in `lost-clips.tsv` is its whole number); the
+    dodge page comes with cut 6. Without the movies or ffmpeg the cut pictures stay empty.
+  - *The bee battle's wall* (Stage 1-1, sharedassets26:1120, `movie:wall:`, `WallTexture()`): one
+    stone atlas for the wall, stairs, paving and cornice. The carved dragons are the median of 23
+    frames of `op.avi` (16.8-17.9 s), each with the panel's four corners; the bricks are painted.
+  - *Chinatown's light* (`MonsterEyeLight.cs`, `Lightmaps()`): the lightmaps of level25 and level26
+    are lost; without them the street took the ambient light meant for the moving objects, flat and
+    about twice too bright. They are baked again from the scenes: shadow rays to the sun, rays over
+    the sky, a little light back from what they hit (`LightScenes`), RGBM with a fixed alpha. The strengths follow the
+    attract movie (`op.avi`; its bee and station clips have the game's own colors, its tunnel clip is
+    graded) and the cabinet's video. A mesh
+    without a second UV set (the road is Unity's own plane; most houses) gets a copy with one: its
+    own UVs, or six views of it. Unity reads the vertex channels in its fixed order (UV, second UV,
+    tangent) whatever their offsets say: put after the tangents, the whole road took one texel.
+    The bake needs the ORIGINAL level25 and level26 (`LightmapIndexes()` erases the indexes of lost
+    maps): rebuild from an untouched copy of the game, not over a folder built before this step.
+  - *The bus's boss loop* (Stage 1-1, cut 21-2): with AND and OR put right, the boss goes on only
+    when its claw is hit, which stayed above the picture. It charges the left claw now
+    (`retarget-clips.tsv` 11:90) and the camera (`cam1-1_21-2_battle`) looks up at it.
+  - *Stage 5's colors* (`patches.tsv`, resources.assets 4159 / 4160): its presets multiply the far
+    picture by orange, which no cabinet recording shows: off; gamma and balance after the ratio
+    between the recording and the other stages.
+  - *Stage 4-1's glass roof*: its material reflects a lost cube map nine times over; the shared
+    stand-in (`Blurry Cube`) drew stretched rock over the sky. It has its own, smooth and pale
+    (`lost-objects.tsv` `cubemap` `plain:<RRGGBB>`, sharedassets26:1199).
   - *Darker scenes* (slot 322, `pins.tsv`): the stages' `SceneEnter` triggers are
     `DeluxEffectTriggerAction`s (64 bytes, the guess there was `Bouyancy`); they apply the
     scene's post-effect preset (`Resources/Common/DeluxeEffectPrefebListData`, by camera and

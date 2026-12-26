@@ -249,9 +249,150 @@ public static partial class MonsterEyeRebuild
         return MipTexture(name, w, h, px, 0, false);
     }
 
+    /// `movie:wall:<size>:<time>,<x0>,<y0>,...,<x3>,<y3>;...` (texture): the stone atlas of Stage 1-1's
+    /// bee battle. The attract movie pans over that wall for a second: each frame gives the carved
+    /// panel's four corners (top left, clockwise), which place the wall's plane; the median of the
+    /// frames at each point of the plane leaves the bees, shots and lanterns out. The panel fills
+    /// its place of the atlas (lying on its side); the brick band (12 courses, 32 m), the paving,
+    /// steps, recessed panels and the green cornice are painted after it. Without the movie or
+    /// ffmpeg the panel is plain stone.
+    static byte[] WallTexture(string folder, string spec, string name)
+    {
+        movieHome = Path.GetDirectoryName(Path.GetFullPath(folder));
+        int cut = spec.IndexOf(':'), size = int.Parse(spec.Substring(0, cut));
+        var planes = new List<KeyValuePair<byte[], double[]>>();
+        foreach (string f in spec.Substring(cut + 1).Split(';'))
+        {
+            var q = f.Split(',').Select(s => double.Parse(s, Inv)).ToArray();
+            byte[] frame = MovieFrame("op.avi", q[0], false);
+            if (frame != null) planes.Add(new KeyValuePair<byte[], double[]>(frame, SquareTo(q.Skip(1).ToArray())));
+        }
+        // the wall at (u, v) of the carved panel (0..1 on it, u right, v down)
+        Func<double, double, double[]> wall = (u, v) =>
+        {
+            var seen = new List<double[]>();
+            foreach (var pl in planes)
+            {
+                double[] m = pl.Value; double d = m[6] * u + m[7] * v + 1, x = (m[0] * u + m[1] * v + m[2]) / d, y = (m[3] * u + m[4] * v + m[5]) / d;
+                if (x < 2 || x > 1917 || y < 100 || y > 930) continue;
+                var c = new double[3]; MovieColour(pl.Key, x, y, c); seen.Add(c);
+            }
+            if (seen.Count == 0) return new double[] { 150, 144, 128 };
+            return Enumerable.Range(0, 3).Select(k => { var s = seen.Select(c => c[k]).OrderBy(c => c).ToList(); return s[s.Count / 2]; }).ToArray();
+        };
+        var px = new byte[size * size * 4];
+        double unit = size / 1024.0;
+        // paints a rectangle of the atlas (in its 1024ths, v up) from a colour by place in it (0..1)
+        Action<double, double, double, double, Func<double, double, double[]>> paint = (u0, v0, u1, v1, colour) =>
+        {
+            int xa = (int)Math.Round(u0 * unit), xb = (int)Math.Round(u1 * unit), ya = (int)Math.Round(v0 * unit), yb = (int)Math.Round(v1 * unit);
+            for (int y = ya; y < yb; y++)
+                for (int x = xa; x < xb; x++)
+                {
+                    var c = colour((x + 0.5 - xa) / (xb - xa), (y + 0.5 - ya) / (yb - ya));
+                    int o = (y * size + x) * 4;
+                    for (int k = 0; k < 3; k++) px[o + k] = (byte)Math.Max(0, Math.Min(255, Math.Round(c[k])));
+                    px[o + 3] = 255;
+                }
+        };
+        Func<double, double, double, double[]> stone = (r, x, y) => { double n = 0.82 + 0.36 * Fbm(x, y, 61) + 0.10 * (ValueNoise(x * 9, y * 9, 67) - 0.5); return new[] { 116 * n * r, 111 * n * r, 100 * n * r }; };
+        paint(0, 0, 1024, 1024, (u, v) => stone(1, u * 24, v * 24));
+        // the paving: slabs of 1.2 m
+        paint(0, 222, 222, 490, (u, v) =>
+        {
+            double a = v * 5, b = u * 4 + ((int)a % 2) * 0.5, gap = Math.Min(Math.Min(a % 1, 1 - a % 1) / 5 * 1.2, Math.Min(b % 1, 1 - b % 1) / 4);
+            return stone((1.12 + 0.14 * (ValueNoise((int)a * 7.3 + 0.5, (int)b * 5.1 + 0.5, 71) - 0.5)) * (gap < 0.006 ? 0.6 : 1), u * 9, v * 9);
+        });
+        // the recessed panels' chiselled frame, their smooth middle
+        paint(222, 366, 492, 476, (u, v) => { double e = Math.Min(Math.Min(u, 1 - u) * 270, Math.Min(v, 1 - v) * 110); return stone(e < 10 ? 1.12 + 0.2 * (ValueNoise(u * 200, v * 80, 73) - 0.5) : 1.02, u * 6, v * 3); });
+        // the cornice: a green line, beige half discs on a green and black frieze, a stone lip
+        paint(457, 223, 1024, 253, (u, v) =>
+        {
+            double x = u * 19 % 1 - 0.5, y = v * 30, disc = Math.Sqrt(x * x * 900 + (y - 10) * (y - 10));
+            double n = 0.85 + 0.3 * Fbm(u * 60, v * 4, 79);
+            if (y < 9) return new[] { 44 * n, 74 * n, 62 * n };
+            if (y > 24) return stone(1.1, u * 60, v * 3);
+            if (disc < 8) return new[] { 176 * n, 152 * n, 108 * n };
+            bool dark = ((int)(u * 114) + (int)(y / 5)) % 2 == 0;
+            return dark ? new[] { 34 * n, 42 * n, 40 * n } : new[] { 78 * n, 100 * n, 92 * n };
+        });
+        // the bricks: 12 courses of rough blocks 1 to 2 m long, as in the movie (there too small and
+        // blurred to use), the band's ends meeting
+        var rnd = new Random(1120);
+        var joints = Enumerable.Range(0, 12).Select(c =>
+        {
+            var at = new List<double> { rnd.NextDouble() * 0.03 };
+            while (at[at.Count - 1] < 1 + at[0] - 0.05) at.Add(at[at.Count - 1] + 0.031 + 0.031 * rnd.NextDouble());
+            at[at.Count - 1] = 1 + at[0];
+            return at.ToArray();
+        }).ToArray();
+        paint(0, 0, 1024, 222, (u, v) =>
+        {
+            double wx = 0.0011 * (ValueNoise(u * 170, v * 37, 83) - 0.5), wy = 0.10 * (ValueNoise(u * 130, v * 31, 89) - 0.5);
+            double cy = Math.Max(0, Math.Min(11.999, v * 12 + wy)); int course = (int)cy; cy -= course;
+            double x = u + wx; var at = joints[course]; if (x < at[0]) x += 1;
+            int b = 0; while (b < at.Length - 2 && x >= at[b + 1]) b++;
+            // metres to the block's edges
+            double left = (x - at[b]) * 32, right = (at[b + 1] - x) * 32, down = cy * 0.557, up = (1 - cy) * 0.557;
+            double edge = Math.Min(Math.Min(left, right), Math.Min(down, up));
+            double tone = 1.06 + 0.26 * (ValueNoise(course * 5.7 + 0.5, b * 3.3 + 0.5, 97) - 0.5);
+            double rough = 0.80 + 0.26 * Fbm(u * 90, v * 20, 101) + 0.20 * (ValueNoise(u * 700, v * 110, 103) - 0.5) + 0.12 * (ValueNoise(u * 260, v * 50, 107) - 0.5);
+            // lit from above: the upper edge catches the light, the lower one is in shade
+            double bevel = 0.20 * Math.Exp(-up * up / 0.0035) - 0.26 * Math.Exp(-down * down / 0.0045) - 0.10 * Math.Exp(-Math.Min(left, right) * Math.Min(left, right) / 0.002);
+            double joint = Math.Max(0, Math.Min(1, (edge - 0.012) / 0.022));
+            double l = tone * (rough + bevel + 0.08) * (0.48 + 0.52 * joint), warm = 0.03 * (ValueNoise(course * 2.9 + 9.5, b * 7.1 + 0.5, 109) - 0.5);
+            return new[] { 128 * l * (1 + warm), 121 * l, 104 * l * (1 - 2 * warm) };
+        });
+        if (planes.Count == 0) return MipTexture(name, size, size, px, 0, false);
+        // the carved panel, its top at the atlas's left; the cable's shadow across it lifted
+        int pw = (int)Math.Round(430 * unit), ph = (int)Math.Round(191 * unit);
+        var carved = new double[pw * ph][];
+        for (int y = 0; y < ph; y++)
+            for (int x = 0; x < pw; x++)
+            {
+                double u = (y + 0.5) / ph, v = (x + 0.5) / pw, off = (u - (0.585 - 0.455 * v)) / 0.026;
+                var c = wall(u, v);
+                double lift = 1 + 0.27 * Math.Exp(-off * off);
+                carved[y * pw + x] = c.Select(k => k * lift).ToArray();
+            }
+        Level(carved, pw, ph, pw / 5, new[] { 120.0, 115, 108 });
+        paint(594, 320, 1024, 511, (u, v) => carved[Math.Min(ph - 1, (int)(v * ph)) * pw + Math.Min(pw - 1, (int)(u * pw))]);
+        return MipTexture(name, size, size, px, 0, false);
+    }
+
+    /// The projective map of the unit square onto four points (x0, y0 .. x3, y3: top left,
+    /// clockwise): x = (m0 u + m1 v + m2) / (m6 u + m7 v + 1), y with m3..m5.
+    static double[] SquareTo(double[] q)
+    {
+        double dx1 = q[2] - q[4], dx2 = q[6] - q[4], sx = q[0] - q[2] + q[4] - q[6];
+        double dy1 = q[3] - q[5], dy2 = q[7] - q[5], sy = q[1] - q[3] + q[5] - q[7];
+        double det = dx1 * dy2 - dx2 * dy1, g = (sx * dy2 - dx2 * sy) / det, h = (dx1 * sy - sx * dy1) / det;
+        return new[] { q[2] - q[0] + g * q[2], q[6] - q[0] + h * q[6], q[0], q[3] - q[1] + g * q[3], q[7] - q[1] + h * q[7], q[1], g, h };
+    }
+
+    /// Evens out a picture's light: each pixel over its surroundings' mean, times `mean`.
+    static void Level(double[][] px, int w, int h, int r, double[] mean)
+    {
+        for (int k = 0; k < 3; k++)
+        {
+            var sum = new double[(w + 1) * (h + 1)];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                    sum[(y + 1) * (w + 1) + x + 1] = px[y * w + x][k] + sum[y * (w + 1) + x + 1] + sum[(y + 1) * (w + 1) + x] - sum[y * (w + 1) + x];
+            for (int y = 0; y < h; y++)
+                for (int x = 0; x < w; x++)
+                {
+                    int x0 = Math.Max(0, x - r), x1 = Math.Min(w, x + r + 1), y0 = Math.Max(0, y - r), y1 = Math.Min(h, y + r + 1);
+                    double m = (sum[y1 * (w + 1) + x1] - sum[y0 * (w + 1) + x1] - sum[y1 * (w + 1) + x0] + sum[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+                    px[y * w + x][k] *= mean[k] / Math.Max(1, m);
+                }
+        }
+    }
+
     /// A `movie` texture row (see the file's comment); plain blue without the movie or ffmpeg.
     static byte[] MovieTexture(string folder, string spec, string name)
     {
+        if (spec.StartsWith("wall:")) return WallTexture(folder, spec.Substring(5), name);
         var f = spec.Split(':');
         string movie = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(folder)), "data", f[0]);
         var r = f[2].Split(',').Select(int.Parse).ToArray();

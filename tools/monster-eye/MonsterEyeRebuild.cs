@@ -529,11 +529,23 @@ public static partial class MonsterEyeRebuild
                 else if (c[2] == "cubemap")
                 {
                     // a readable cube map's copy (Cubemap: Texture2D's fields, its six faces, the
-                    // source textures), under the lost name
+                    // source textures), under the lost name; `plain:<RRGGBB>`: Blurry Cube's, one color
+                    string plain = c[3].StartsWith("plain:") ? c[3].Substring(6) : null;
+                    if (plain != null) c[3] = "sharedassets27.assets:185";
                     int colon = c[3].IndexOf(':');
                     long from = long.Parse(c[3].Substring(colon + 1));
                     var copy = SerializedFile.Read(Path.Combine(folder, c[3].Substring(0, colon))).Objects
                         .Single(o => o.PathId == from && o.ClassId == CubemapClass).Data;
+                    if (plain != null)
+                    {
+                        // ARGB32, 64 x 64, its six faces after their length
+                        const int Faces = 6 * 64 * 64 * 4;
+                        copy = (byte[])copy.Clone();
+                        int pixels = 0;
+                        while (BitConverter.ToInt32(copy, pixels) != Faces) pixels += 4;
+                        uint rgb = Convert.ToUInt32(plain, 16);
+                        for (int i = 0; i < Faces; i++) copy[pixels + 4 + i] = i % 4 == 0 ? (byte)255 : (byte)(rgb >> (8 * (3 - i % 4)));
+                    }
                     int rest = 4 + (BitConverter.ToInt32(copy, 0) + 3) / 4 * 4;
                     var data = new Writer().Str(c[4]).Bytes().Concat(copy.Skip(rest)).ToArray();
                     file.Objects.Add(new SerializedFile.Obj { PathId = id, TypeId = CubemapClass, ClassId = CubemapClass, Data = data });
@@ -664,7 +676,7 @@ public static partial class MonsterEyeRebuild
             string scripts = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(table)), "monoscripts.tsv");
             if (atlases.Count > 0)
             {
-                Atlases(file, group.Key, atlases, Script(scripts, "UIAtlas"));
+                Atlases(file, folder, group.Key, atlases, Script(scripts, "UIAtlas"));
                 materials++;
                 textures++;
             }
@@ -1749,8 +1761,10 @@ public static partial class MonsterEyeRebuild
             string[] f = e.Split('|');
             if (f.Length != 5)
                 throw new InvalidDataException(name + ": event " + e);
-            int fileId = 0, pathId = 0;
-            if (f[4].Length > 0)
+            int fileId = 0, pathId = 0, number = 0;
+            if (f[4].StartsWith("#", StringComparison.Ordinal))
+                number = int.Parse(f[4].Substring(1));
+            else if (f[4].Length > 0)
             {
                 int colon = f[4].LastIndexOf(':');
                 string other = f[4].Substring(0, colon);
@@ -1762,7 +1776,7 @@ public static partial class MonsterEyeRebuild
                 }
                 pathId = int.Parse(f[4].Substring(colon + 1));
             }
-            w.Float(F(f[0])).Str(f[1]).Str(f[2]).Int(fileId).Int(pathId).Float(F(f[3])).Int(0).Int(0);
+            w.Float(F(f[0])).Str(f[1]).Str(f[2]).Int(fileId).Int(pathId).Float(F(f[3])).Int(number).Int(0);
         }
         return w.Bytes();
     }
@@ -3188,6 +3202,8 @@ public static partial class MonsterEyeRebuild
         var lit = new HashSet<string>(state.Where(kv => kv.Value == "readable").Select(kv => stage(kv.Key)));
         // Chinatown: one scene's lightmaps readable, the others' lost, theirs is not the table meant
         lit.ExceptWith(state.Where(kv => kv.Value == "lost").Select(kv => stage(kv.Key)));
+        // baked again here (Lightmaps): for their own scene only
+        lit.ExceptWith(LightScenes.Select(s => stage(int.Parse(s.Level.Substring(5)))));
         foreach (var kv in state.OrderBy(kv => kv.Key))
         {
             if (kv.Value == "readable" || (kv.Value == "none" && lit.Contains(stage(kv.Key))))
@@ -3462,6 +3478,7 @@ public static partial class MonsterEyeRebuild
         EmptyFiles(data);
         DamagedObjects(data, args[5]);
         Retarget(data, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[3])), "retarget.tsv"));
+        Lightmaps(data);
         LightmapIndexes(data);
         Patches(data, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[3])), "patches.tsv"));
         return 0;

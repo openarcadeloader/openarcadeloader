@@ -477,7 +477,575 @@ public static partial class MonsterEyeRebuild
         line("credits_deco", 289, 16);
         line("credits_deco2", 481, 19);
         c["sharedassets131.assets:147"] = creditBands;
+        TutorialSprites(c);
         return c;
+    }
+
+    // ---- pieces of the game's own movies ----
+
+    /// The game's data folder's parent (the movies are in data/movies): set by Atlases().
+    static string movieHome;
+    static readonly Dictionary<string, byte[]> movieFrames = new Dictionary<string, byte[]>();
+
+    /// A 1920x1080 frame of one of the game's movies (RGB, rows top first), null without the movie
+    /// or ffmpeg. `slow`: decoded from the movie's start (op.avi's index is wrong past 18 s, a
+    /// seek there lands elsewhere).
+    static byte[] MovieFrame(string movie, double time, bool slow)
+    {
+        string key = movie + "@" + time.ToString("0.000", Inv);
+        byte[] frame;
+        if (movieFrames.TryGetValue(key, out frame))
+            return frame;
+        string path = Path.Combine(movieHome, "data", "movies", movie);
+        try
+        {
+            string seek = "-ss " + time.ToString("0.000", Inv), input = "-i \"" + path + "\"";
+            var psi = new System.Diagnostics.ProcessStartInfo("ffmpeg", "-v quiet " + (slow ? input + " " + seek : seek + " " + input) + " -frames:v 1 -vf scale=1920:1080 -f rawvideo -pix_fmt rgb24 -")
+                { RedirectStandardOutput = true, UseShellExecute = false };
+            using (var p = System.Diagnostics.Process.Start(psi))
+            using (var ms = new MemoryStream())
+            {
+                p.StandardOutput.BaseStream.CopyTo(ms);
+                p.WaitForExit();
+                frame = ms.Length == 1920 * 1080 * 3 ? ms.ToArray() : null;
+            }
+        }
+        catch (System.ComponentModel.Win32Exception) { frame = null; }
+        if (frame == null)
+            Console.Error.WriteLine("warning: no picture from {0} at {1} s (ffmpeg missing?)", path, time);
+        movieFrames[key] = frame;
+        return frame;
+    }
+
+    /// A frame's colour at a point (bilinear), 0..255.
+    static void MovieColour(byte[] f, double x, double y, double[] rgb)
+    {
+        x = Math.Max(0, Math.Min(1918.999, x - 0.5)); y = Math.Max(0, Math.Min(1078.999, y - 0.5));
+        int ix = (int)x, iy = (int)y;
+        double a = x - ix, b = y - iy;
+        int o = (iy * 1920 + ix) * 3;
+        for (int k = 0; k < 3; k++)
+            rgb[k] = (f[o + k] * (1 - a) + f[o + 3 + k] * a) * (1 - b) + (f[o + 5760 + k] * (1 - a) + f[o + 5763 + k] * a) * b;
+    }
+
+    /// A sprite cut from a movie: the frame's rectangle (x, y, w, h), its point (u, v) in 0..1
+    /// turned `angle` degrees counterclockwise about the rectangle's bottom centre, drawn w0 x h0.
+    /// `alpha`: the pixel's opacity from its colour (0..255) and place; the colour is then freed
+    /// from the black behind it.
+    static HudSprite Cut(string name, int w0, int h0, string movie, double time, double[] r, Func<double[], double, double, double> alpha, double angle = 0, bool slow = false)
+    {
+        var px = new byte[w0 * h0 * 4];
+        byte[] f = MovieFrame(movie, time, slow);
+        double c = Math.Cos(angle * Math.PI / 180), s = Math.Sin(angle * Math.PI / 180);
+        var rgb = new double[3];
+        for (int y = 0; f != null && y < h0; y++)
+            for (int x = 0; x < w0; x++)
+            {
+                double u = (x + 0.5) / w0, v = (y + 0.5) / h0, right = (u - 0.5) * r[2], up = (1 - v) * r[3];
+                MovieColour(f, r[0] + r[2] / 2 + right * c - up * s, r[1] + r[3] - right * s - up * c, rgb);
+                double a = Math.Max(0, Math.Min(1, alpha(rgb, u, v)));
+                int o = (y * w0 + x) * 4;
+                for (int k = 0; k < 3; k++)
+                    px[o + k] = (byte)Math.Round(Math.Min(255, a > 0.004 ? rgb[k] / a : 0));
+                px[o + 3] = (byte)Math.Round(255 * a);
+            }
+        return new HudSprite { Name = name, W = w0, H = h0, Rgba = px };
+    }
+
+    static double Brightest(double[] c) { return Math.Max(c[0], Math.Max(c[1], c[2])); }
+
+    /// Light drawn on black (outlines, glows): as opaque as it is bright.
+    static double Light(double[] c, double u, double v) { return (Brightest(c) - 10) / 235; }
+
+    /// Things drawn on black: opaque but for the black.
+    static double Matte(double[] c, double u, double v) { return (Brightest(c) - 12) / 40; }
+
+    /// Outlines traced from the cabinet's video (`x,y x,y ... | x,y ...`), glowing yellow, fading
+    /// out at the sprite's foot as the readable poses do.
+    static HudSprite Outline(string name, int w0, int h0, string paths, float width = 2.2f)
+    {
+        return S(name, w0, h0, (g, w, h) =>
+        {
+            foreach (string path in paths.Split('|'))
+            {
+                var pts = path.Trim().Split(' ').Select(p => p.Split(',')).Select(p => new PointF(float.Parse(p[0], Inv), float.Parse(p[1], Inv))).ToArray();
+                foreach (var line in new[] { new { W = width + 5, C = Rgb(150, 150, 20, 40) }, new { W = width + 2, C = Rgb(200, 195, 40, 90) }, new { W = width, C = Rgb(250, 240, 110) } })
+                    using (var br = new LinearGradientBrush(new RectangleF(0, h * 0.72f, w, h * 0.29f), line.C, Color.FromArgb(0, line.C), LinearGradientMode.Vertical) { WrapMode = WrapMode.TileFlipXY })
+                    using (var solid = new SolidBrush(line.C))
+                        for (int part = 0; part < 2; part++)
+                        {
+                            g.SetClip(part == 0 ? new RectangleF(0, 0, w, h * 0.73f) : new RectangleF(0, h * 0.73f, w, h * 0.27f));
+                            using (var pen = new Pen(part == 0 ? (Brush)solid : br, line.W) { LineJoin = LineJoin.Round, StartCap = LineCap.Round, EndCap = LineCap.Round })
+                                g.DrawLines(pen, pts);
+                            g.ResetClip();
+                        }
+            }
+        });
+    }
+
+    /// An arrow: its body tapering from the tail to the head, yellow turning orange at the tail.
+    static void Arrow(Graphics g, PointF[] shape, RectangleF fade, float angle, Color tail)
+    {
+        var p = new GraphicsPath();
+        p.AddPolygon(shape);
+        using (var br = new LinearGradientBrush(fade, Rgb(255, 235, 60), tail, angle))
+            g.FillPath(br, p);
+        Stroke(g, p, Rgb(255, 245, 150), 1.5f);
+    }
+
+    /// A line of the panel's green lettering; `{S}` is the start button.
+    static HudSprite Green(string name, int w0, int h0, string text)
+    {
+        return S(name, w0, h0, (g, w, h) =>
+        {
+            int at = text.IndexOf("{S}", StringComparison.Ordinal);
+            Color top = Rgb(90, 255, 90), bottom = Rgb(20, 205, 40), edge = Rgb(0, 45, 10, 230);
+            float m = h * 0.19f;
+            if (at < 0)
+            {
+                Text(g, text, new RectangleF(4, m, w - 8, h - 2 * m), top, bottom, edge, 2.5f, Latin, 1.1f);
+                return;
+            }
+            string before = text.Substring(0, at).Trim(), after = text.Substring(at + 3).Trim();
+            float room = w - 8 - h, first = room * before.Length / (before.Length + after.Length + 0f);
+            Text(g, before, new RectangleF(4, m, first, h - 2 * m), top, bottom, edge, 2.5f, Latin, 1.1f, 1);
+            StartButton(g, new RectangleF(4 + first + h * 0.14f, h * 0.14f, h * 0.72f, h * 0.72f));
+            Text(g, after, new RectangleF(4 + first + h, m, room - first, h - 2 * m), top, bottom, edge, 2.5f, Latin, 1.1f, -1);
+        });
+    }
+
+    static void Annulus(Graphics g, float cx, float cy, float outer, float inner, Color top, Color bottom)
+    {
+        var p = new GraphicsPath();
+        p.AddEllipse(cx - outer, cy - outer, 2 * outer, 2 * outer);
+        p.AddEllipse(cx - inner, cy - inner, 2 * inner, 2 * inner);
+        Fill(g, p, top, bottom);
+    }
+
+    /// The "How to Play" panel's atlases, each with its own material (see Atlases()) and render
+    /// queue: the black and the blue screen first, then the words and the picture
+    /// frame, the pictures, the poses, buttons and gauges, the glows and arrows. The meters (sharedassets129's shared
+    /// material, 2980) go under the black. The UI camera stands amid the widgets, their distance
+    /// to it orders nothing.
+    static readonly Dictionary<string, int> TutorialQueues = new Dictionary<string, int>
+    {
+        { "sharedassets130.assets:146", 2990 }, { "sharedassets130.assets:145", 2992 }, { "sharedassets130.assets:142", 2993 },
+        { "sharedassets130.assets:141", 2994 }, { "sharedassets130.assets:143", 2994 },
+        { "sharedassets129.assets:60", 3001 }, { "sharedassets129.assets:61", 3002 },
+        { "sharedassets130.assets:144", 3003 }, { "sharedassets130.assets:127", 3004 },
+    };
+
+    /// The in-game "How to Play" panel (level129's UIInGameTutorial: dodge, mashing, swimming,
+    /// energy blast, fighting, weapon boxes, weak points). Its widgets lie exactly where the
+    /// game's own how_to_play.avi shows them: the pictures are cut from it (the poses, the gun and
+    /// hands, the gauges, the panel); what it does not show (the button and fight pages) is drawn
+    /// after the cabinet's video, the lettering in English as there.
+    static void TutorialSprites(Dictionary<string, List<HudSprite>> c)
+    {
+        const string how = "how_to_play.avi", op = "op.avi";
+        Func<double, double, double, double, double[]> R = (x, y, w, h) => new[] { x, y, w, h };
+        Color white = Color.White, orange = Rgb(255, 150, 20);
+
+        // ---- sharedassets129:58, 59: the mashing gauge, the seconds ----
+        var hud = c["sharedassets129.assets:58"];
+        hud.AddRange(Digits("QTE_time_", 67, 58, white, Rgb(215, 225, 255), Rgb(70, 100, 230, 200), 4, 1.2f));
+        hud.Add(S("QTE_time_sign", 18, 17, (g, w, h) => { using (var b = new SolidBrush(Rgb(240, 245, 255))) g.FillRectangle(b, 4, 4, 10, 10); }));
+        hud.Add(S("QTE_NewPress_Bar", 356, 356, (g, w, h) => Annulus(g, 178, 178, 176, 101, white, Rgb(225, 225, 225))));
+        hud.Add(S("QTE_NewPress_Bar_Bottom", 381, 381, (g, w, h) =>
+        {
+            Annulus(g, 190.5f, 190.5f, 178, 101, Rgb(0, 0, 0, 200), Rgb(0, 0, 0, 200));
+            Annulus(g, 190.5f, 190.5f, 181, 177, Rgb(130, 170, 255), Rgb(90, 130, 240));
+        }));
+        hud.Add(S("QTE_NewPress_Deco2", 190, 191, (g, w, h) => Glow(g, new RectangleF(0, 0, w, h), Rgb(90, 85, 190, 255), 0.8f)));
+        hud.Add(S("QTE_NewPress_Deco3", 192, 192, (g, w, h) => Annulus(g, 96, 96, 95, 91, Rgb(150, 160, 235), Rgb(110, 110, 200))));
+        hud.Add(S("QTE_NewPress_Radius", 394, 394, (g, w, h) =>
+        {
+            Annulus(g, 197, 197, 188, 103, Rgb(110, 255, 90, 190), Rgb(60, 220, 50, 190));
+            Annulus(g, 197, 197, 191, 185, Rgb(190, 255, 120), Rgb(120, 240, 60));
+            Annulus(g, 197, 197, 106, 101, Rgb(190, 255, 120), Rgb(120, 240, 60));
+        }));
+        hud.Add(S("Crosshair_critical_Deco3", 199, 199, (g, w, h) => Annulus(g, 99.5f, 99.5f, 98, 0.5f, white, white)));
+        // the safe zone's ends: a white bar in a green bracket
+        Action<Graphics, int, int> end = (g, w, h) =>
+        {
+            using (var b = new SolidBrush(Rgb(130, 240, 40))) { g.FillRectangle(b, 2, 2, w - 4, 14); g.FillRectangle(b, 2, h - 16, w - 4, 14); g.FillRectangle(b, w * 0.55f, 2, w * 0.4f, h - 4); }
+            using (var b = new SolidBrush(white)) g.FillRectangle(b, w * 0.3f, 10, w * 0.32f, h - 20);
+        };
+        var cap = S("QTE_NewCo-op_Bar_Radius_Deco", 28, 102, end);
+        hud.Add(cap);
+        c["sharedassets129.assets:59"].Add(S("QTE_NEW_PMD_SwimArrow", 118, 71, (g, w, h) =>
+            Arrow(g, new[] { new PointF(114, 66), new PointF(112, 40), new PointF(92, 18), new PointF(64, 10), new PointF(36, 18), new PointF(28, 4), new PointF(3, 44), new PointF(48, 48), new PointF(41, 34), new PointF(62, 27), new PointF(82, 33), new PointF(94, 48), new PointF(98, 67) }, new RectangleF(0, 0, w, h), 0, orange)));
+
+        // ---- sharedassets129:60: the poses (cut), the motion gauge, the button and its hand ----
+        var qte = new List<HudSprite> { cap };
+        qte.Add(Cut("QTE_NEW_PMD_Dodge_1s", 454, 477, how, 34, R(733, 266, 454, 477), Light));
+        // the crawl's six pictures, one stroke to each side (lost-objects' patches: the last two
+        // widgets both named the fourth)
+        for (int i = 0; i < 6; i++)
+            qte.Add(Cut("QTE_NEW_PMD_Swim0" + (i + 1), 518, 287, how, 23.6 + i * 0.1, R(700, 450, 518, 287), Light));
+        qte.Add(S("QTE_NewCo-op_Bar", 702, 47, (g, w, h) => { Fill(g, Bar(new RectangleF(0, 0, w, h), 0, 0), white, Rgb(225, 225, 225)); }));
+        qte.Add(Plain("QTE_NewCo-op_Bar_Botoom", Rgb(150, 150, 160)));
+        qte.Add(S("QTE_NewCo-op_Bar_Radius", 489, 63, (g, w, h) =>
+        {
+            var p = Bar(new RectangleF(1, 6, w - 2, h - 12), 0, 0);
+            Fill(g, p, Rgb(170, 255, 140, 200), Rgb(110, 235, 90, 200));
+            Stroke(g, p, Rgb(150, 245, 60), 4);
+        }));
+        qte.Add(S("QTE_NewCo-op_Botoom", 604, 84, (g, w, h) =>
+        {
+            foreach (var pts in new[] { new[] { 6f, 28, 34, 6, 110, 6, 126, 14, 478, 14, 494, 6, 570, 6, 598, 28, 562, 68, 42, 68 }, new[] { 16f, 34, 44, 16, 560, 16, 588, 34, 552, 78, 52, 78 } })
+            {
+                var p = new GraphicsPath();
+                p.AddPolygon(Enumerable.Range(0, pts.Length / 2).Select(i => new PointF(pts[2 * i], pts[2 * i + 1])).ToArray());
+                Fill(g, p, Rgb(20, 60, 80, 150), Rgb(10, 35, 55, 150));
+                Stroke(g, p, Rgb(80, 175, 205, 210), 2);
+            }
+        }));
+        qte.Add(S("QTE_NewCo-op_Time_Botoom", 604, 110, (g, w, h) =>
+        {
+            using (var pen = new Pen(Rgb(110, 205, 240), 2.5f))
+                foreach (int side in new[] { 0, 1 })
+                    g.DrawLines(pen, new[] { new PointF(24, 48), new PointF(54, 82), new PointF(150, 82), new PointF(176, 104), new PointF(204, 104) }.Select(p => side == 0 ? p : new PointF(w - p.X, p.Y)).ToArray());
+        }));
+        qte.Add(S("QTE_NewPress_Warning2", 502, 124, (g, w, h) =>
+        {
+            var p = Bar(new RectangleF(w * 0.11f, h * 0.24f, w * 0.78f, h * 0.52f), 0, 0);
+            Fill(g, p, Rgb(255, 60, 60, 60), Rgb(255, 40, 40, 60));
+            Stroke(g, p, Rgb(255, 60, 60, 90), 9);
+            Stroke(g, p, Rgb(255, 130, 130), 2.5f);
+        }));
+        qte.Add(S("QTE_Tutorial_BatterRadius_Deco", 183, 33, (g, w, h) =>
+        {
+            using (var pen = new Pen(Rgb(255, 225, 220), 3)) g.DrawLines(pen, new[] { new PointF(3, 5), new PointF(142, 5), new PointF(176, 28) });
+            g.FillEllipse(Brushes.White, 172, 24, 8, 8);
+        }));
+        qte.Add(S("QTE_Press_Button_Point_new", 59, 57, (g, w, h) => StartButton(g, new RectangleF(3, 2, w - 6, h - 5))));
+        // the button on its grey foot, and pressed: lower, lit
+        Action<Graphics, RectangleF, bool> button = (g, r, lit) =>
+        {
+            var foot = new GraphicsPath();
+            foot.AddPolygon(new[] { new PointF(r.X + r.Width * 0.09f, r.Y + r.Height * 0.36f), new PointF(r.X + r.Width * 0.91f, r.Y + r.Height * 0.36f), new PointF(r.Right, r.Y + r.Height * 0.66f), new PointF(r.X, r.Y + r.Height * 0.66f) });
+            foot.AddEllipse(r.X, r.Y + r.Height * 0.38f, r.Width, r.Height * 0.6f);
+            foot.FillMode = FillMode.Winding;
+            Fill(g, foot, Rgb(215, 220, 225), Rgb(85, 92, 105));
+            float drop = lit ? r.Height * 0.05f : 0;
+            var rim = new GraphicsPath();
+            rim.AddEllipse(r.X + r.Width * 0.06f, r.Y + drop, r.Width * 0.88f, r.Height * 0.8f);
+            Fill(g, rim, Rgb(225, 235, 245), Rgb(120, 130, 150));
+            var top = new GraphicsPath();
+            top.AddEllipse(r.X + r.Width * 0.11f, r.Y + r.Height * 0.03f + drop, r.Width * 0.78f, r.Height * 0.68f);
+            Fill(g, top, lit ? Rgb(120, 230, 255) : Rgb(60, 130, 255), lit ? Rgb(20, 150, 255) : Rgb(10, 45, 190));
+            Stroke(g, top, Rgb(180, 220, 255), 2.5f);
+            Text(g, "S", new RectangleF(r.X + r.Width * 0.3f, r.Y + r.Height * 0.12f + drop, r.Width * 0.4f, r.Height * 0.48f), white, Rgb(235, 245, 255), Rgb(10, 40, 130), 2, Latin, 1.05f);
+        };
+        qte.Add(S("QTE_Press_Button01", 255, 246, (g, w, h) => button(g, new RectangleF(3, 3, w - 6, h - 6), false)));
+        qte.Add(S("QTE_Press_Button02", 296, 273, (g, w, h) =>
+        {
+            Glow(g, new RectangleF(0, 0, w, h * 0.95f), Rgb(60, 190, 255, 220), 0.55f);
+            button(g, new RectangleF(24, 28, w - 48, h - 34), true);
+        }));
+        qte.Add(Outline("QTE_Press_Hand01", 214, 269, "89,125 75,102 62,85 51,68 42,49 33,29 29,17 31,10 37,7 43,10 51,26 65,49 82,70 91,82 101,83 | 41,8 42,-7 51,-11 59,-9 69,10 84,33 98,52 116,73 | 61,-3 69,-8 77,-3 85,8 98,29 118,52 137,68 | 95,23 101,19 110,24 131,49 147,65 160,91 170,111 178,135 189,147 203,155 221,173 | 39,127 65,135 85,142 | 56,150 75,155 95,166 120,180 147,185 160,202 178,235"));
+        qte.Add(Outline("QTE_Press_Hand02", 251, 237, "101,128 77,106 47,83 18,57 -2,41 -4,33 2,27 10,30 28,43 54,61 | 2,27 -0,15 6,5 15,4 23,9 41,21 64,34 90,52 105,67 | 20,8 27,2 36,2 47,10 74,26 96,36 113,44 | 59,19 64,17 77,22 106,36 131,49 149,67 168,87 183,110 201,119 227,139 | 96,128 70,129 51,136 43,146 44,157 54,159 77,154 103,153 126,158 151,161 162,172 181,199"));
+        // the mashing gauge and the seconds here too (patches.tsv points the panel's widgets to them)
+        qte.AddRange(hud.Where(h => h != cap && (h.Name.StartsWith("QTE_NewPress_") || h.Name.StartsWith("QTE_time_") || h.Name == "Crosshair_critical_Deco3")));
+        qte.Add(c["sharedassets129.assets:59"].First(h => h.Name == "QTE_NEW_PMD_SwimArrow"));
+        c["sharedassets129.assets:60"] = qte;
+
+        // ---- sharedassets129:61: the fight's poses, traced from the cabinet's video ----
+        const string guard = "98,250 100,232 100,221 94,200 91,171 90,170 55,169 42,166 36,162 32,156 30,146 36,134 46,122 73,112 95,95 102,95 110,98 115,106 128,105 141,102 142,100 143,95 136,78 134,68 132,59 132,52 133,48 137,42 139,32 144,21 154,10 160,8 176,8 191,14 198,21 204,36 203,52 206,57 206,64 202,74 197,80 190,94 182,102 180,108 183,111 215,119 226,124 229,129 233,132 234,150 236,154 242,158 240,165 | 216,250 216,228 216,222 218,221 218,213 219,222 222,222 228,230 232,232 238,232 244,230 253,224 263,216 268,196 270,175 272,163 271,151 268,142 260,133 250,128 238,126 234,130";
+        const string fist = "204,244 204,216 208,190 219,184 229,183 238,179 247,178 256,175 264,171 268,167 272,158 274,144 276,132 274,117 269,98 261,92 239,92 234,96 233,104 234,106 232,114 238,120 236,124 224,124 217,122 210,122 190,114 174,110 172,108 173,103 177,99 182,89 191,64 193,44 192,34 187,22 178,13 171,10 157,6 153,6 140,10 128,22 125,28 124,46 121,56 121,62 124,72 130,78 132,86 134,98 132,106 126,110 102,118 93,120 82,131 78,133 74,131 70,128 56,130 46,152 34,168 30,182 27,194 27,202 32,217 33,220 38,224 48,225 64,219 78,203 82,202 84,192 82,202 85,216 86,246";
+        const string block = "77,275 74,239 76,222 84,202 84,184 86,172 94,164 106,161 113,153 142,138 146,134 145,126 137,112 134,110 131,109 126,104 122,98 123,84 119,64 120,58 127,46 132,40 144,34 153,32 169,32 180,39 190,49 194,65 196,67 209,66 222,70 228,78 232,88 239,98 249,116 251,138 254,149 254,159 252,172 253,196 250,212 249,244 246,272 | 201,101 200,111 194,125 193,117 196,100 201,101";
+        var fight = new List<HudSprite>();
+        fight.Add(Outline("QTE_NEW_PMD_Fight01", 318, 278, fist));
+        fight.Add(Outline("QTE_NEW_PMD_Fight02", 376, 301, block));
+        fight.Add(Outline("QTE_NEW_PMD_Fight03", 318, 278, fist));
+        fight.Add(Outline("QTE_NEW_PMD_Fight04", 320, 278, guard));
+        fight.Add(Outline("QTE_NEW_PMD_Fight05", 376, 301, block));
+        fight.Add(Outline("QTE_NEW_PMD_Fight06", 320, 278, guard));
+        fight.Add(S("QTE_NEW_PMD_FightArrow", 73, 132, (g, w, h) =>
+            Arrow(g, new[] { new PointF(36, 2), new PointF(68, 34), new PointF(53, 32), new PointF(68, 129), new PointF(4, 129), new PointF(20, 32), new PointF(5, 34) }, new RectangleF(0, 0, w, h), 90, orange)));
+        c["sharedassets129.assets:61"] = fight;
+
+        // ---- sharedassets130:127: the energy ready's flicker ----
+        var ready = new List<HudSprite>();
+        for (int k = 0; k < 4; k++)
+        {
+            int seed = k;
+            ready.Add(S("EnergyReady_0" + k, 176, 46, (g, w, h) =>
+            {
+                Glow(g, new RectangleF(0, h * 0.2f, w, h * 0.6f), Rgb(70, 190, 255, 190), 0.3f);
+                var rnd = new Random(77 + seed);
+                using (var pen = new Pen(Rgb(200, 245, 255, 220), 1.6f))
+                    for (int n = 0; n < 2; n++)
+                        g.DrawLines(pen, Enumerable.Range(0, 12).Select(i => new PointF(20 + i * (w - 40) / 11f, h * (0.5f + (i % 11 == 0 ? 0 : 0.32f * ((float)rnd.NextDouble() * 2 - 1))))).ToArray());
+            }));
+        }
+        c["sharedassets130.assets:127"] = ready;
+
+        // ---- sharedassets130:136: the warning before a quick-time event (cabinet video 2 949.9 s) ----
+        Func<string, HudSprite> triangle = name => S(name, 297, 246, (g, w, h) =>
+        {
+            Glow(g, new RectangleF(0, 0, w, h), Rgb(255, 30, 20, 110), 0.3f);
+            Func<float, PointF[]> tri = d => new[] { new PointF(w / 2f, 16 + 1.9f * d), new PointF(w - 28 - 1.7f * d, h - 24 - d), new PointF(28 + 1.7f * d, h - 24 - d) };
+            using (var pen = new Pen(Rgb(255, 210, 200), 16) { LineJoin = LineJoin.Round }) g.DrawPolygon(pen, tri(6));
+            using (var pen = new Pen(Rgb(230, 30, 25), 11) { LineJoin = LineJoin.Round }) g.DrawPolygon(pen, tri(6));
+            var inside = new GraphicsPath();
+            inside.AddPolygon(tri(14));
+            Fill(g, inside, Rgb(120, 10, 10, 235), Rgb(60, 0, 0, 235));
+            var mark = new GraphicsPath();
+            mark.AddPolygon(new[] { new PointF(w / 2f - 14, 82), new PointF(w / 2f + 14, 82), new PointF(w / 2f + 7, 160), new PointF(w / 2f - 7, 160) });
+            mark.AddEllipse(w / 2f - 12, 169, 24, 24);
+            Fill(g, mark, white, Rgb(255, 225, 215));
+        });
+        Func<string, string, HudSprite> kind = (name, text) => S(name, 292, 84, (g, w, h) => Text(g, text, new RectangleF(4, 20, w - 8, h - 40), Rgb(255, 120, 100), Rgb(235, 30, 25), Rgb(50, 0, 0, 230), 3));
+        c["sharedassets130.assets:136"] = new List<HudSprite>
+        {
+            triangle("ExclamationPoint"), triangle("ExclamationPoint2"), kind("ExclamationPoint_Text_ButtonType", "Button Event"),
+            kind("ExclamationPoint_Text_PMDType", "Motion Event"), kind("ExclamationPoint_Text_DodgeType", "Get Ready !"),
+        };
+
+        // ---- sharedassets130:142: the panel, the energy blast's pages (cut) ----
+        var panel = new List<HudSprite>();
+        // 146, a new atlas: the black and the blue screen, under the contents (patches.tsv)
+        c["sharedassets130.assets:146"] = new List<HudSprite> { Plain("QTE_Tutorial_FrameBottom", Color.Black), PanelSprite() };
+        // the black picture frame, its thin outline and soft shadow
+        var frame = S("QTE_Tutorial_ImageBottom", 706, 602, (g, w, h) =>
+        {
+            var r = new RectangleF(28, 16, w - 60, h - 72);
+            for (int k = 6; k > 0; k--)
+                Stroke(g, Rounded(r, 58), Rgb(0, 0, 10, 26), k * 5);
+            Fill(g, Rounded(r, 58), Color.Black, Color.Black);
+            Stroke(g, Rounded(r, 58), Rgb(170, 175, 190), 1.6f);
+        });
+        panel.Add(frame);
+        panel.Add(S("QTE_Press_Button_Point_new", 59, 57, (g, w, h) => StartButton(g, new RectangleF(3, 2, w - 6, h - 5))));
+        var band = S("Results_QTERankBottom", 205, 46, (g, w, h) => Band(g, w, h, Rgb(0, 0, 0, 170)));
+        panel.Add(band);
+        Func<double[], bool> isBlue = p => p[2] > p[0] + 45;
+        panel.Add(Cut("Energy_Tutorial_HP1P", 706, 60, how, 13.2, R(600, 541, 706, 60), (p, u, v) => v < 0.75 && isBlue(p) ? Matte(p, u, v) : 0));
+        panel.Add(Cut("Energy_Tutorial_HPBottom", 730, 66, how, 13.2, R(587, 547, 730, 66), (p, u, v) => v < 0.62 || u < 0.09 || u > 0.93 ? Matte(p, u, v) : 0));
+        panel.Add(Cut("Player_Energy_Frame", 621, 40, how, 13.2, R(650, 580, 621, 40), (p, u, v) => v > 0.12 ? Matte(p, u, v) : 0));
+        panel.Add(Plain("Player_Energy_Bottom", Rgb(18, 20, 26)));
+        panel.Add(S("Player_energy", 183, 22, (g, w, h) => Gauge(g, new RectangleF(1, 5, w - 2, h - 10), 0, 0, Rgb(255, 225, 120), Rgb(255, 180, 30), Rgb(225, 130, 10))));
+        panel.Add(Cut("Energy_Tutorial_Gun", 272, 284, how, 15.9, R(824, 472, 272, 284), (p, u, v) => u > 0.09 && u < 0.91 && !(v > 0.5 && (u < 0.2 || u > 0.8) && Brightest(p) > 200) ? Matte(p, u, v) * Math.Min(1, 6 * (1 - v)) : 0));
+        panel.Add(Cut("Energy_Tutorial_Hands2", 112, 145, how, 15.9, R(781, 614, 112, 145), (p, u, v) => u < 0.62 || Brightest(p) > 150 ? (Brightest(p) - 60) / 110 : 0));
+        // the hand coming down on the button: its picture stands upright, turned 51 degrees there
+        panel.Add(Cut("Energy_Tutorial_Hands", 145, 391, how, 17, R(1276.6 - 72.5, 568.7 - 391, 145, 391), (p, u, v) => isBlue(p) || 379 - 113 * u + 246 * v < 338 ? 0 : (Brightest(p) - 14) / 40, 51));
+        panel.Add(Cut("Energy_Tutorial_1PCrosshair", 130, 130, how, 13.6, R(873, 327, 130, 130), Light));
+        panel.Add(Cut("QTE_Press_Arrow", 154, 165, how, 15.2, R(886, 370, 154, 165), (p, u, v) => p[0] - p[2] > 40 ? Matte(p, u, v) : 0));
+        panel.Add(S("EnergyBar_Hint_Glow", 123, 112, (g, w, h) => Glow(g, new RectangleF(0, 0, w, h), Rgb(255, 255, 255, 230), 0.35f)));
+        panel.Add(S("Energy_Tutorial_Arrow", 100, 74, (g, w, h) =>
+        {
+            var p = new GraphicsPath();
+            p.AddPolygon(new[] { new PointF(6, 22), new PointF(58, 22), new PointF(58, 6), new PointF(95, 37), new PointF(58, 68), new PointF(58, 52), new PointF(6, 52) });
+            Fill(g, p, Rgb(255, 205, 40), Rgb(255, 160, 10));
+            Stroke(g, p, white, 5);
+        }));
+        panel.Add(S("EnergyProps_Glow", 294, 294, (g, w, h) =>
+        {
+            Glow(g, new RectangleF(w * 0.16f, h * 0.16f, w * 0.68f, h * 0.68f), Rgb(255, 225, 20, 235), 0.3f);
+            var rnd = new Random(5);
+            for (int k = 0; k < 90; k++)
+            {
+                double a = k * Math.PI / 45, far = w * (0.27 + 0.13 * rnd.NextDouble());
+                using (var pen = new Pen(Rgb(255, 235, 70, 40 + rnd.Next(60)), 1.2f))
+                    g.DrawLine(pen, w / 2f + (float)(Math.Cos(a) * w * 0.16), h / 2f + (float)(Math.Sin(a) * w * 0.16), w / 2f + (float)(Math.Cos(a) * far), h / 2f + (float)(Math.Sin(a) * far));
+            }
+        }));
+        panel.Add(S("EnergyProps", 209, 226, (g, w, h) =>
+        {
+            g.TranslateTransform(w / 2f, h / 2f);
+            g.RotateTransform(-29);
+            Action<RectangleF, Color, Color, Color> tube = (r, left, mid, right) =>
+            {
+                var p = Rounded(r, 11);
+                using (var br = new LinearGradientBrush(r, left, right, LinearGradientMode.Horizontal))
+                {
+                    br.InterpolationColors = new ColorBlend { Colors = new[] { left, mid, left, right }, Positions = new[] { 0f, 0.3f, 0.65f, 1f } };
+                    g.FillPath(br, p);
+                }
+                Stroke(g, p, Rgb(40, 20, 10), 3);
+            };
+            tube(new RectangleF(-22, -103, 44, 20), Rgb(170, 170, 175), white, Rgb(110, 110, 115));
+            tube(new RectangleF(-46, -90, 92, 34), Rgb(190, 190, 195), white, Rgb(120, 120, 125));
+            tube(new RectangleF(-46, 62, 92, 34), Rgb(190, 190, 195), white, Rgb(120, 120, 125));
+            tube(new RectangleF(-43, -62, 86, 130), Rgb(240, 130, 20), Rgb(255, 180, 60), Rgb(190, 85, 10));
+            var bolt = new GraphicsPath();
+            bolt.AddPolygon(new[] { new PointF(14, -46), new PointF(-22, 6), new PointF(-3, 6), new PointF(-14, 52), new PointF(24, -8), new PointF(5, -8) });
+            Fill(g, bolt, Rgb(255, 250, 60), Rgb(255, 225, 20));
+            Stroke(g, bolt, Rgb(90, 50, 0), 2.5f);
+            g.ResetTransform();
+        }));
+        c["sharedassets130.assets:142"] = panel;
+
+        // ---- sharedassets130:141, 143: the weapon boxes (not on any video), the weak points ----
+        c["sharedassets130.assets:141"] = new List<HudSprite>
+        {
+            S("ForePlay_Glow02", 270, 290, (g, w, h) => Glow(g, new RectangleF(0, 0, w, h), Rgb(255, 215, 90, 150), 0.1f)),
+            S("ForePlay_Image", 395, 440, (g, w, h) =>
+            {
+                // the stages' hidden weapon box: a riveted steel case, its latches and handle
+                var box = new RectangleF(30, 130, w - 60, 200);
+                var handle = Rounded(new RectangleF(w / 2f - 60, 96, 120, 60), 20);
+                Stroke(g, handle, Rgb(60, 65, 75), 16);
+                Stroke(g, handle, Rgb(150, 158, 170), 9);
+                Fill(g, Rounded(box, 18), Rgb(150, 160, 175), Rgb(55, 62, 74));
+                Stroke(g, Rounded(box, 18), Rgb(25, 28, 34), 5);
+                Stroke(g, Rounded(new RectangleF(44, 144, w - 88, 172), 12), Rgb(205, 212, 222, 150), 2);
+                using (var b = new SolidBrush(Rgb(30, 34, 42))) g.FillRectangle(b, 32, 212, w - 64, 7);
+                foreach (float x in new[] { 90f, w - 130f })
+                    Gauge(g, new RectangleF(x, 198, 40, 38), 0, 0, Rgb(255, 225, 120), Rgb(225, 165, 40), Rgb(150, 95, 15));
+                Text(g, "WEAPON", new RectangleF(110, 244, w - 220, 44), Rgb(255, 235, 150), Rgb(235, 170, 40), Rgb(30, 25, 10), 2);
+            }),
+        };
+        var weak = new List<HudSprite>();
+        weak.AddRange(Digits("Tutorial_ForePlay_", 138, 126, Rgb(255, 250, 190), Rgb(240, 165, 30), Rgb(70, 35, 0), 4, 1.1f).Take(6));
+        weak.Add(S("Tutorial_ForePlay_symbol", 92, 127, (g, w, h) => Text(g, "/", new RectangleF(8, 8, w - 16, h - 16), Rgb(255, 250, 190), Rgb(240, 165, 30), Rgb(70, 35, 0), 4)));
+        // the gun on the panel's blue: its outline by hand, inside it the movie's picture
+        var gun = new GraphicsPath();
+        gun.AddPolygon("207,1 268,1 296,20 318,46 324,74 312,112 296,150 290,196 294,250 291,300 282,352 270,379 246,384 232,366 226,330 224,300 180,286 134,262 124,246 86,250 78,286 58,304 28,306 9,290 7,250 12,190 22,140 38,92 56,70 76,72 80,90 70,128 62,180 62,236 84,232 104,232 122,214 100,198 96,168 118,140 132,104 160,60 180,24".Split(' ').Select(p => p.Split(',')).Select(p => new PointF(int.Parse(p[0]), int.Parse(p[1]))).ToArray());
+        weak.Add(Cut("Tutorial_Weakness_Image2", 355, 385, how, 1.7, R(386, 532, 355, 385), (p, u, v) => gun.IsVisible((float)(u * 355), (float)(v * 385)) ? 1 : 0));
+        // the shots: a short blue beam from the muzzle, further on each picture
+        for (int k = 1; k <= 3; k++)
+        {
+            int n = k;
+            weak.Add(S("Tutorial_Weakness_Image3-" + k, 206, 214, (g, w, h) =>
+            {
+                float from = 0.05f + 0.28f * (n - 1), to = from + 0.3f;
+                Func<float, PointF> at = t => new PointF(w * (0.28f + 0.6f * t), h * (0.86f - 0.8f * t));
+                foreach (var l in new[] { new { W = 11f, C = Rgb(40, 120, 255, 110) }, new { W = 5f, C = Rgb(110, 200, 255) }, new { W = 2f, C = white } })
+                    using (var pen = new Pen(l.C, l.W) { StartCap = LineCap.Round, EndCap = LineCap.Triangle })
+                        g.DrawLine(pen, at(from), at(to));
+            }));
+        }
+        // each stage's boss with its ring: Stage 1-2's from the how-to-play movie, the others'
+        // from the attract movie, feathered as that one is
+        Func<double[], double, double, double> feather = (p, u, v) => Math.Min(1, Math.Min(Math.Min(u, 1 - u) * 28, Math.Min(v, 1 - v) * 16));
+        Action<string, string, double, double[], float, float> boss = (name, movie, time, r, cx, cy) =>
+        {
+            const int w0 = 688, h0 = 372;
+            var cut = Cut(name, w0, h0, movie, time, r, feather, 0, movie == op);
+            for (int i = 0; i < cut.Rgba.Length; i += 4)
+                for (int k = 0; k < 3; k++)
+                {
+                    // the feather is no black: undo Cut()'s correction; the widget darkens by 0.86
+                    double v = cut.Rgba[i + k] * (cut.Rgba[i + 3] / 255.0) * (movie == op ? 1.05 : 1.16);
+                    cut.Rgba[i + k] = (byte)Math.Min(255, v);
+                }
+            if (cx > 0)
+                Over(cut, g =>
+                {
+                    Glow(g, new RectangleF(cx - 40, cy - 40, 80, 80), Rgb(60, 210, 255, 210), 0.35f);
+                    Annulus(g, cx, cy, 66, 50, Rgb(255, 215, 40), Rgb(215, 160, 0));
+                    Annulus(g, cx, cy, 59, 56, Rgb(130, 95, 0), Rgb(110, 75, 0));
+                    for (int k = 0; k < 3; k++)
+                    {
+                        double a = -Math.PI / 2 + k * 2 * Math.PI / 3;
+                        Func<double, double, PointF> at = (d, off) => new PointF(cx + (float)(Math.Cos(a) * d - Math.Sin(a) * off), cy + (float)(Math.Sin(a) * d + Math.Cos(a) * off));
+                        Arrow(g, new[] { at(44, 0), at(80, 18), at(74, 0), at(80, -18) }, new RectangleF(cx - 90, cy - 90, 180, 180), 90, Rgb(230, 170, 0));
+                    }
+                });
+            weak.Add(cut);
+        };
+        boss("Tutorial_Weakness_ImageS_1-1", op, 23.1, R(280, 100, 1500, 811), 346, 119);
+        boss("Tutorial_Weakness_ImageS_2-1", how, 2.5, R(498, 194, 918, 497), 0, 0);
+        boss("Tutorial_Weakness_ImageS_3", op, 45.0, R(210, 100, 1500, 811), 482, 161);
+        boss("Tutorial_Weakness_ImageS_4-1", op, 21.2, R(360, 110, 1480, 800), 495, 95);
+        c["sharedassets130.assets:143"] = weak;
+
+        // ---- sharedassets130:144: glows (tinted by their widgets) and the dodge's arrow ----
+        c["sharedassets130.assets:144"] = new List<HudSprite>
+        {
+            S("EnergyBar_Use", 164, 28, (g, w, h) => Glow(g, new RectangleF(0, 0, w, h), white, 0.6f)),
+            S("EnergyBar_UseGlow", 378, 48, (g, w, h) => Glow(g, new RectangleF(0, 0, w, h), Rgb(255, 255, 255, 220), 0.1f)),
+            S("QTE_NEW_PMD_Arrow2", 356, 99, (g, w, h) => Arrow(g, new[] { new PointF(352, 88), new PointF(300, 46), new PointF(230, 22), new PointF(160, 18), new PointF(82, 32), new PointF(74, 8), new PointF(4, 66), new PointF(92, 92), new PointF(86, 66), new PointF(160, 48), new PointF(226, 50), new PointF(292, 68) }, new RectangleF(0, 0, w, h), 0, Rgb(255, 170, 20))),
+            S("QTE_NewPress_Bar_success_Glow", 412, 412, (g, w, h) => { for (int k = 1; k <= 8; k++) Annulus(g, 206, 206, 176 + 3.5f * k, 101 - 2 * k, Rgb(255, 255, 255, 22), Rgb(255, 255, 255, 22)); }),
+            S("WeakRingNEW_Bottom", 208, 208, (g, w, h) => Glow(g, new RectangleF(0, 0, w, h), white, 0.85f)),
+        };
+
+        // ---- sharedassets130:145: the words ----
+        var words = new List<HudSprite> { frame };
+        words.Add(S("QTE_Tutorial_Title", 640, 97, (g, w, h) => Text(g, "How to Play", new RectangleF(6, 14, w - 12, h - 28), Rgb(255, 250, 205), Rgb(225, 150, 35), Rgb(60, 30, 0, 230), 3, Latin, 1.2f)));
+        words.Add(S("QTE_Tutorial_BatterRadius_Text", 133, 39, (g, w, h) => Text(g, "Safe !", new RectangleF(3, 5, w - 6, h - 10), white, Rgb(225, 230, 240), Rgb(20, 20, 30, 220), 2, Latin, 1.1f, -1)));
+        words.Add(Green("QTE_Tutorial_Text", 797, 78, "Follow the instructions on the screen"));
+        words.Add(Green("QTE_Tutorial_Text2", 773, 78, "Press {S} button to activate the energy blast!"));
+        words.Add(Green("QTE_Tutorial_Text4", 1040, 81, "Aim at the weakness on the monster to do damage."));
+        words.Add(Green("QTE_Tutorial_Text5", 874, 80, "Press {S} button rapidly to fill the gauge"));
+        words.Add(Green("QTE_Tutorial_ForePlay_Text1", 592, 76, "The more weapon boxes found"));
+        words.Add(Green("QTE_Tutorial_ForePlay_Text2", 559, 76, "in the other stages,"));
+        words.Add(Green("QTE_Tutorial_ForePlay_Text3", 659, 78, "the easier the last monster"));
+        Action<string, int, int, string> gold = (name, w0, h0, text) => words.Add(S(name, w0, h0, (g, w, h) => Text(g, text, new RectangleF(5, h * 0.2f, w - 10, h * 0.6f), Rgb(255, 250, 205), Rgb(225, 150, 35), Rgb(60, 30, 0, 230), 2.5f, Latin, 1.1f)));
+        gold("Tutorial_ForePlay_Title1", 398, 76, "WEAPON BOXES");
+        gold("Tutorial_ForePlay_Title2", 327, 71, "LAST MONSTER");
+        Action<int, string, Color, Color> level = (n, text, top, bottom) => words.Add(S("Tutorial_ForePlay_Difficult_" + n, 133, 135, (g, w, h) => Text(g, text, new RectangleF(5, 40, w - 10, h - 80), top, bottom, Rgb(20, 20, 20), 3)));
+        level(0, "HARD", Rgb(255, 150, 120), Rgb(225, 30, 20));
+        level(1, "NORMAL", Rgb(255, 245, 150), Rgb(235, 165, 20));
+        level(2, "EASY", Rgb(190, 255, 170), Rgb(40, 200, 60));
+        words.Add(band);
+        c["sharedassets130.assets:145"] = words;
+    }
+
+    static GraphicsPath Rounded(RectangleF r, float radius)
+    {
+        var p = new GraphicsPath();
+        float d = 2 * radius;
+        p.AddArc(r.X, r.Y, d, d, 180, 90);
+        p.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        p.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        p.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        p.CloseFigure();
+        return p;
+    }
+
+    /// Paints over a cut sprite.
+    static void Over(HudSprite s, Action<Graphics> paint)
+    {
+        byte[] add = Paint(S(s.Name, s.W, s.H, (g, w, h) => paint(g)));
+        for (int i = 0; i < add.Length; i += 4)
+        {
+            double a = add[i + 3] / 255.0, b = s.Rgba[i + 3] / 255.0, t = a + b * (1 - a);
+            for (int k = 0; k < 3 && t > 0; k++)
+                s.Rgba[i + k] = (byte)Math.Round((add[i + k] * a + s.Rgba[i + k] * b * (1 - a)) / t);
+            s.Rgba[i + 3] = (byte)Math.Round(255 * t);
+        }
+    }
+
+    /// The panel's blue screen (Tutorial_BG) at half its size: how_to_play.avi's, the picture
+    /// frame, the title and the words in front of it bridged from both their sides.
+    static HudSprite PanelSprite()
+    {
+        const int w = 916, h = 427;
+        const double x0 = 44, y0 = 91, sx = 1833.0 / w, sy = 854.0 / h;
+        var px = new byte[w * h * 4];
+        byte[] f = MovieFrame("how_to_play.avi", 34, false);
+        double[] a = new double[3], b = new double[3], p = new double[3];
+        for (int y = 0; f != null && y < h; y++)
+        {
+            double my = y0 + (y + 0.5) * sy, left = 0, right = 0;
+            if (my < 165) { left = 800; right = 1120; }
+            else if (my > 195 && my < 742) { left = 596; right = 1322; }
+            else if (my >= 742 && my < 838) { left = 545; right = 1378; }
+            for (int x = 0; x < w; x++)
+            {
+                double mx = x0 + (x + 0.5) * sx;
+                MovieColour(f, mx, my, p);
+                if (mx > left && mx < right)
+                {
+                    double t = (mx - left) / (right - left);
+                    // each side mirrored inwards keeps the screen's fine grid
+                    MovieColour(f, Math.Max(x0, left - 120 + Math.Abs((mx - left) % 240 - 120)), my, a);
+                    MovieColour(f, Math.Min(1870, right + 120 - Math.Abs((right - mx) % 240 - 120)), my, b);
+                    t = t * t * (3 - 2 * t);
+                    for (int k = 0; k < 3; k++) p[k] = a[k] * (1 - t) + b[k] * t;
+                }
+                // the sleeping stage behind it, faint under the panel's foot
+                double alpha = Math.Max(0, Math.Min(1, (Brightest(p) - 14) / 60)) * (p[2] >= p[1] ? 1 : 0);
+                int o = (y * w + x) * 4;
+                for (int k = 0; k < 3; k++) px[o + k] = (byte)Math.Round(p[k]);
+                px[o + 3] = (byte)Math.Round(255 * alpha);
+            }
+        }
+        return new HudSprite { Name = "Tutorial_BG", W = w, H = h, Rgba = px };
     }
 
     // ---- writing the atlases and fonts ----
@@ -585,20 +1153,22 @@ public static partial class MonsterEyeRebuild
     /// A material of NGUI's Unlit/Transparent Colored stand-in (sharedassets0:100002) with
     /// `texture` as _MainTex: name, shader, keywords, render queue, the texture, no float or
     /// colour.
-    static byte[] UiMaterial(string name, int shared0, long texture)
+    static byte[] UiMaterial(string name, int shared0, long texture, int queue = -1)
     {
         const int transparentColored = 100002;
-        return new Writer().Str(name).Int(shared0).Int(transparentColored).Int(0).Int(-1)
+        return new Writer().Str(name).Int(shared0).Int(transparentColored).Int(0).Int(queue)
             .Int(1).Str("_MainTex").Int(0).Int((int)texture).Float(1).Float(1).Float(0).Float(0).Int(0).Int(0).Bytes();
     }
 
     /// lost-objects.tsv's atlas rows of one file: every atlas's sprites (HudCatalogue(), the weak
-    /// point ring's from WeakRingAtlas()) packed into one texture with one material. Each atlas's
+    /// point ring's from WeakRingAtlas()) packed into one texture. The in-game HUD's share one
+    /// material; the "How to Play" panel's have one each, as the originals (TutorialQueues). Each atlas's
     /// first sprite, which widgets with no sprite name take, is transparent.
-    static void Atlases(SerializedFile file, string fileName, List<string[]> rows, int script)
+    static void Atlases(SerializedFile file, string folder, string fileName, List<string[]> rows, int script)
     {
         int shared0 = External(file, "sharedassets0.assets");
         long texture = int.MaxValue - 100, material = int.MaxValue - 101;
+        movieHome = Path.GetDirectoryName(Path.GetFullPath(folder));
         var catalogue = HudCatalogue();
         // the pictures to pack: the transparent first sprite, then each atlas's
         var items = new List<HudSprite> { S("Lost", 4, 4, (g, w, h) => { }) };
@@ -613,7 +1183,8 @@ public static partial class MonsterEyeRebuild
             if (catalogue.TryGetValue(fileName + ":" + c[1], out sprites))
                 foreach (var s in sprites)
                 {
-                    items.Add(s);
+                    // (a sprite may stand in two of the file's atlases)
+                    if (!items.Contains(s)) items.Add(s);
                     list.Add(s.Name);
                 }
             if (fileName == "sharedassets129.assets" && (c[1] == "58" || c[1] == "59"))
@@ -659,16 +1230,22 @@ public static partial class MonsterEyeRebuild
         }
         string label = Path.GetFileNameWithoutExtension(fileName);
         file.Objects.Add(new SerializedFile.Obj { PathId = texture, TypeId = TextureClass, ClassId = TextureClass, Data = Texture("HUD " + label, width, height, pixels) });
-        file.Objects.Add(new SerializedFile.Obj { PathId = material, TypeId = MaterialClass, ClassId = MaterialClass, Data = UiMaterial("HUD " + label, shared0, texture) });
+        file.Objects.Add(new SerializedFile.Obj { PathId = material, TypeId = MaterialClass, ClassId = MaterialClass, Data = UiMaterial("HUD " + label, shared0, texture, fileName == "sharedassets129.assets" ? 2980 : -1) });
         for (int k = 0; k < rows.Count; k++)
         {
             string[] c = rows[k];
-            long id = long.Parse(c[1]);
+            long id = long.Parse(c[1]), own = material;
+            int queue;
+            if (TutorialQueues.TryGetValue(fileName + ":" + c[1], out queue))
+            {
+                own = int.MaxValue - 1000 - k;
+                file.Objects.Add(new SerializedFile.Obj { PathId = own, TypeId = MaterialClass, ClassId = MaterialClass, Data = UiMaterial("HUD " + label + " " + c[1], shared0, texture, queue) });
+            }
             // UIAtlas: MonoBehaviour (game object, enabled, script, name), material, sprites
             // (name, outer and inner rects in pixels from the top left, rotated, paddings),
             // coordinates (pixels), pixel size, no replacement
             var w = new Writer().Int(0).Int((int)(int.MaxValue - 102 - 2 * k)).Bool(true).Align().Int(shared0).Int(script).Str("")
-                .Int(0).Int((int)material).Int(names[k].Count);
+                .Int(0).Int((int)own).Int(names[k].Count);
             foreach (string name in names[k])
             {
                 int[] r = rects[name];
