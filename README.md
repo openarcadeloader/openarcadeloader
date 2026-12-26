@@ -85,6 +85,96 @@ Gaelco...) start from the same launcher, GUI and images, without Wine.
 * Documentation: [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md) (implementation),
   [DESIGN.md](DESIGN.md) (research notes)
 
+### Starting a game
+
+#### From the GUI (Windows and Linux)
+
+1. Start `arcade-loader.exe` (Windows) or `arcade-loader` (Linux) with no game. The GUI opens.
+2. Pick the game in the list.
+3. Press launch. Esc (or Back+Start on a gamepad) quits the game.
+
+#### With a launcher file: Windows
+
+Start a game with one double-click, using a small launcher file you make once for it. The
+simplest setup is three things in the same folder:
+
+```text
+Big Buck Hunter Pro.bat      <- the launcher file (you make it in step 2 below)
+Big Buck Hunter Pro\         <- the game's folder
+openarcadeloader\            <- the loader's folder (has arcade-loader.exe in it)
+```
+
+**Step 1. Put the game and the loader in place.** Side by side in one folder (any folder, any
+name) is the simplest, see option A; any other places work too, see option B.
+
+**Step 2. Make the launcher file.**
+
+1. Right-click an empty spot (in that folder for option A, anywhere for option B), choose
+   **New**, then **Text Document**.
+2. Rename it to `Big Buck Hunter Pro.bat` (the game's name, then `.bat`). Answer **Yes** when
+   Windows asks. If you cannot see `.txt` in the name, turn on **View**, **Show**,
+   **File name extensions** first.
+3. Right-click it, choose **Edit**, paste the lines below (A or B) and save (Ctrl+S).
+
+The `.bat` file has two lines. The second line is the command: **the loader**, the word `run`,
+then **the game's folder**, each in quotes. Pick the one that fits where your folders are:
+
+**A. Everything in the same folder** (as in the picture above, here `C:\Arcade`). `%~dp0` means
+"the folder this `.bat` file is in", so it works wherever you put or copy the folder:
+
+```bat
+@echo off
+"%~dp0openarcadeloader\arcade-loader.exe" run "%~dp0Big Buck Hunter Pro"
+```
+
+**B. The loader and the game in different places** (here `C:\openarcade launcher` and
+`C:\Games`). Write the full paths. The `--root` at the end names the loader's folder, so it always
+finds its own files:
+
+```bat
+@echo off
+"C:\openarcade launcher\arcade-loader.exe" run "C:\Games\Big Buck Hunter Pro" --root "C:\openarcade launcher"
+```
+
+For another game, change only the game's folder name (`Big Buck Hunter Pro`). Keep the quotes.
+In A, no space between `%~dp0` and the name.
+
+**Step 3. Play.** Double-click the `.bat` file. Press Esc to quit.
+
+**The game does not start?** Add `pause` as a third line: the window then stays open and shows
+the error. More details are in the `logs` folder inside the loader's folder.
+
+#### With a launcher file: Linux
+
+The folders are the same as on Windows, with a small text file in place of the `.bat` file:
+
+```text
+bigbuck.sh                   <- the launcher file (you make it in step 2 below)
+Big Buck Hunter Pro/         <- the game's folder
+openarcadeloader/            <- the loader's folder (has arcade-loader in it)
+```
+
+1. Put the game folder and the `openarcadeloader` folder side by side in one folder.
+2. Open a text editor, paste these two lines and save them in that same folder as `bigbuck.sh`.
+   Change only the game's name (`Big Buck Hunter Pro`) to the name of your game's folder:
+
+   ```sh
+   #!/bin/sh
+   cd "$(dirname "$0")" && ./openarcadeloader/arcade-loader run "Big Buck Hunter Pro"
+   ```
+
+3. Open a terminal in that folder (in most file managers: right-click, **Open in Terminal**)
+   and type:
+
+   ```sh
+   sh bigbuck.sh
+   ```
+
+4. Press Esc to quit the game.
+
+To start it with a double-click instead, make the file runnable once with `chmod +x bigbuck.sh`,
+then double-click it in your file manager and choose "Run".
+
 ### Players and devices
 
 Every device is found at launch, and the players are given out with no setup; the GUI's
@@ -245,7 +335,7 @@ the Windows payloads (`crates/protocol`).
 
 1. **Finding the game**: a dump (or image) holds `<gameid>.linuxloader` instead of
    `.windowsloader` (same format), naming the game's ELF; its profile is
-   `systemprofiles/linuxloader/<gameid>.yaml` (161 games). The GUI also recognises a dump
+   `systemprofiles/linuxloader/<gameid>.yaml` (166 games). The GUI also recognises a dump
    without the marker from the ELF's MD5 (`systemprofiles/exe-index.yaml`) and writes it.
 2. **Launch**: the launcher writes `linuxloader.ini` in the game's run folder (the profile's
    `linuxloader: ini:` section filled with the GUI's options, plus `[Input] INPUT_MODE = 3`),
@@ -267,7 +357,7 @@ the Windows payloads (`crates/protocol`).
 This is in progress (game-by-game input modules, per-game library paths):
 [docs/LINUXLOADER-INTEGRATION.md](docs/LINUXLOADER-INTEGRATION.md).
 
-## Games (602)
+## Games (632)
 
 Status: as verified by hand (docs/IMPLEMENTATION.md). Regression test: the game's latest
 automated run (started, still running, a window, a picture, sound; attract mode, coin and start
@@ -495,6 +585,7 @@ as EmulationStation does (120 s), checked for attract mode at full screen or its
 | `guilty-gear-xrd-rev2-apm3` | Guilty Gear Xrd REV 2 (APM3) | apm3 | user 100% (2026-11-06): Aime cards, the player saved and reloaded, test menu, full screen | runs: attract mode / title screen | attract mode (2026-12-15) |  |  | not in the test |  |
 | `guilty-gear-strive` | Guilty Gear -Strive- | apm3 | user 100% (2026-11-06): Aime cards, the player saved and reloaded, test menu, full screen; LOCAL plays alone against a still P2, no network versus | runs: attract mode / title screen | attract mode (2026-12-15) |  |  | not in the test |  |
 | `blazblue-cross-tag-battle` | BlazBlue: Cross Tag Battle (APM3) | apm3 | user 100% (2026-11-07): Aime cards, points, practice rooms against the CPU (Lv.1), player saved and reloaded, test menu; no network versus | runs: attract mode / title screen | attract mode (2026-12-15) |  |  | not in the test |  |
+| `virtua-fighter-5-final-showdown` | Virtua Fighter 5 Final Showdown | apm3 | profile added (ALLS APM3 edition, 64-bit Direct3D 11): Aime cards, player data in the payload's ABAAS game server; not yet verified by hand | not tested | not tested yet |  |  | not in the test |  |
 | `koihime-enbu` | Koihime Enbu | ringedge | works (user: 100%) | runs: attract mode / title screen | attract mode (2026-12-16) |  | lamps (JVS) | not in the test |  |
 | `blade-arcus-from-shining` | Blade Arcus from Shining (2.10.00) | ringedge | works (user: 100%), Aime offline banner removed; no Aime card play | runs: attract mode / title screen | attract mode (2026-12-16) |  | lamps (JVS) | not in the test |  |
 | `blade-strangers` | Blade Strangers (1.02.00, 1.3.2) | ringedge | works (user: 100%) | runs: attract mode / title screen | attract mode (2026-12-16) |  | lamps (JVS) | not in the test |  |
@@ -605,6 +696,7 @@ as EmulationStation does (120 s), checked for attract mode at full screen or its
 | `hyper-sports-2011-remake` | Hyper Sports 2011 Remake | konami | works (user: 100%) | runs: attract mode / title screen | attract mode (2026-12-15) |  |  | not in the test |  |
 | `thrill-drive-4` | Thrill Drive 4: Crazy Streets | konami | works (user: 100%) | runs: attract mode / title screen | attract mode (2026-12-15) |  |  | not in the test |  |
 | `chase-chase-jokers` | Chase Chase Jokers | konami | works (user: 100%) | runs: attract mode / title screen | attract mode (2026-12-15) |  |  | not in the test |  |
+| `nova-usagi` | Nova Usagi | konami | profile added (2006, game code FA5, touch screen): the payload replaces libacio.dll and answers libtouchpanel.dll; not yet verified by hand | not tested | not tested yet |  |  | not in the test |  |
 | `galaxy-rangers` | Galaxy Rangers | arcadepc | works (headless tests: coins, start, level select, aim and shots, settings menu), 4 guns | runs: attract mode / title screen | attract mode (2026-12-15) |  | recoil, damage, life | not in the test |  |
 | `quick-shot-arcade` | Quick Shot Arcade | arcadepc | user 100% (2026-10-26: display, crosshair, logo, bezel), 1 gun | not tested | not tested yet |  | lamps, recoil, ammo, prize doors, tickets | not in the test |  |
 | `top-gun-arcade` | Top Gun Arcade | arcadepc | user 100% (2026-10-26: display, crosshair, settings menu, bezel), 1 gun | runs: attract mode / title screen | attract mode (2026-12-15) |  | lamps, recoil, prize doors, tickets | not in the test |  |
@@ -639,6 +731,7 @@ as EmulationStation does (120 s), checked for attract mode at full screen or its
 | `mighty-moto` | Mighty Moto | unis | user 100% (2026-11-05) | runs: attract mode / title screen | attract mode (2026-12-16) |  |  | not in the test |  |
 | `big-foot-crush` | Big Foot Crush | unis | user 100% (2026-11-06) | runs: attract mode / title screen | runs: attract mode (2026-12-16; the black headless capture is the WAL_BEZEL window in gamescope) |  |  | not in the test |  |
 | `veggie-blast` | Veggie Blast | unis | headless (2026-11-18) | runs: attract mode | attract mode (2026-12-16) |  |  | not in the test |  |
+| `duo-drive` | Duo Drive (experimental) | unis | blocked / experimental (Virtools 4.0 rebuilt player) | not tested | not tested yet |  |  | not in the test |  |
 | `skylanders-cloud-patrol` | Skylanders Cloud Patrol | adrenaline | user 100% (2026-11-02), guns as touches | runs: attract mode / title screen | attract mode (2026-12-15) |  |  | not in the test |  |
 | `rabbids-hollywood` | Rabbids Hollywood | adrenaline | user 100% (2026-11-02), 4 guns (Sixense trackers emulated) | runs: attract mode / title screen | attract mode (2026-12-15) |  | start lamps, recoil motors | not in the test |  |
 | `tomb-raider` | Tomb Raider | adrenaline | user 100% (2026-11-03), 4 guns (Sixense trackers emulated), operator settings saved | runs: attract mode / title screen | attract mode (2026-12-15) |  | start lamps, recoil motors | not in the test |  |
@@ -740,11 +833,17 @@ as EmulationStation does (120 s), checked for attract mode at full screen or its
 | `shining-force-cross-elysion` | Shining Force Cross Elysion | ringedge | works (user: 100%); headless tests (2026-11-19): IC card in files, free play GP, a scenario quest to its end (card saved); user: works on the desktop (2026-11-19) | runs: attract mode (ERROR 6401 not seen in the 2026-12-16 reruns, seen at times before) | attract mode (2026-12-16) |  | lamps (JVS) | not in the test |  |
 | `shining-force-cross-exlesia` | Shining Force Cross Exlesia | ringedge2 | user tested on the desktop (2026-12-06); headless tests: boot, card, character creation, scenario quest to its end, card saved; lit objects unlit (texture color) | runs: attract mode (ERROR 6401 not seen in the 2026-12-16 reruns, seen at times before) | attract mode (2026-12-16) |  | lamps (JVS) | not in the test |  |
 | `shining-force-cross-exlesia-zenith` | Shining Force Cross Exlesia Zenith Ver. 2.0 | ringedge2 | headless tests (2026-12-08): boot, card, character creation, GP, scenario quest started; lit objects unlit (texture color) | runs: boot screens (ERROR 6401 not seen in the 2026-12-16 rerun, seen at times before) | attract mode (2026-12-16) |  | lamps (JVS) | not in the test |  |
+| `border-break-x` | Border Break X | ringedge2 | headless: boots to attract (free play), card select, GP, mode select, practice battle (moving, firing); not yet tried on a desktop | runs: attract mode / title screen | not tested yet |  | lamps (JVS) | not in the test |  |
 | `shining-force-cross` | Shining Force Cross | ringedge | headless tests (2026-11-25): boot, free play, new IC card registered, card read and written at a game's start, scenario quest to its end; open: ERROR 8103 after a game's end (ALPB's end credit never finalized), no save at the end | runs: attract mode | attract mode (2026-12-16) |  | lamps (JVS) | not in the test |  |
 | `maimai-green` | maimai GreeN | ringedge | headless tests (2026-11-20): offline, guest play, test menu; user test pending | runs: attract mode / title screen | attract mode in two reruns (the main run's relaunch loop did not come back) (2026-12-16) |  | lamps (JVS) | not in the test |  |
 | `maimai-finale` | maimai FiNALE | ringedge | user: perfect (2026-11-22, desktop); online (ARTEMiS), both players' Aime cards | runs: attract mode / title screen | attract mode (2026-12-16) |  | lamps (JVS) | not in the test |  |
+| `maimai-plus` | maimai PLUS | ringedge | profile added (1.10, Game.exe unpacked from the protected maimai.exe): same RingEdge maimai emulation; not yet verified by hand | runs: attract mode / title screen | not tested yet |  | lamps (JVS) | not in the test |  |
+| `maimai-pink` | maimai PiNK | ringedge | profile added (1.60): same RingEdge maimai emulation; not yet verified by hand | runs: attract mode / title screen | not tested yet |  | lamps (JVS) | not in the test |  |
+| `maimai-pink-plus` | maimai PiNK PLUS | ringedge | profile added (1.70): same RingEdge maimai emulation; not yet verified by hand | not tested | not tested yet |  | lamps (JVS) | not in the test |  |
+| `mushiking-battle-gacchu-guts` | Mushiking Battle - Gacchu Guts | ringedge | works (headless: attract, free play, a battle with a scanned card) | not tested | not tested yet |  | lamps (JVS) | not in the test |  |
 | `kancolle-arcade` | KanColle Arcade | seganu | user 100% (2026-11-15): guest and Aime card play | runs: attract mode / title screen | attract mode (2026-12-16) |  | lamps (JVS) | not in the test |  |
 | `crossbeats-rev` | crossbeats REV. | alls | user 100% (2026-11-16, desktop): mouse with the red dot, touchpad multi-touch | runs: attract mode / title screen | attract mode (2026-12-16) |  | lamps (IO4) | not in the test |  |
+| `eiketsu-taisen` | Eiketsu Taisen | alls | WIP (profile added, version 1.01.00) | not tested | not tested yet |  | lamps (IO4) | not in the test |  |
 | `abc` | After Burner Climax | lindbergh | not tested: no image on the roms share yet | not tested | no image to test |  |  | not in the test |  |
 | `abc-rev-a` | After Burner Climax Rev A | lindbergh | not tested: no image on the roms share yet | not tested | no image to test |  |  | not in the test |  |
 | `abc-rev-b` | After Burner Climax Rev B | lindbergh | not tested: no image on the roms share yet | not tested | no image to test |  |  | not in the test |  |
@@ -886,6 +985,8 @@ as EmulationStation does (120 s), checked for attract mode at full screen or its
 | `tokyo-cop` | Tokyo Cop | gaelco | boots to attract mode on the Batocera box (2026-12-20, EmulationStation launch); play not tested | not tested | attract mode (4:3 kept) (2026-12-20, Batocera box) |  |  | not in the test |  |
 | `2spicy` | Too Spicy | lindbergh | not tested: no image on the roms share yet | not tested | no image to test |  |  | not in the test |  |
 | `tux-racer` | Tux Racer | arcadepc | boots to attract mode on the Batocera box (2026-12-20, EmulationStation launch); play not tested | not tested | attract mode (4:3 kept) (2026-12-20, Batocera box) |  |  | not in the test |  |
+| `mario-party-challenge-world` | Mario Party Challenge World | arcadepc | profile added (Capcom medal game, MT Framework, Direct3D 11): the payload is the center's and satellites' boards, screens and touch panels; cabinet link; not yet verified by hand | not tested | not tested yet | cabinet link |  | not in the test |  |
+| `monster-eye-5d` | Monster Eye 5D | arcadepc | profile added (IGS, Unity, two mounted guns on a motion seat): the dump's game folder is rebuilt by `tools/monster-eye/`, the payload answers the lost I/O DLLs; not yet verified by hand | not tested | not tested yet |  |  | not in the test |  |
 | `vibraphone` | Vibraphone | igspc | boots to attract mode on the Batocera box (2026-12-20, EmulationStation launch); play not tested | not tested | attract mode (2026-12-20, Batocera box) |  |  | not in the test |  |
 | `vf5` | Virtua Fighter 5 | lindbergh | not tested: no image on the roms share yet | not tested | no image to test |  |  | not in the test |  |
 | `vf5-exp` | Virtua Fighter 5 Export | lindbergh | not tested: no image on the roms share yet | not tested | no image to test |  |  | not in the test |  |
@@ -906,9 +1007,12 @@ as EmulationStation does (120 s), checked for attract mode at full screen or its
 | `wmmt3dxp` | Wangan Midnight Maximum Tune 3DX+ | namcoes3 | boots to attract mode on the Batocera box (2026-12-20, EmulationStation launch); play not tested | not tested | attract mode; fixed: SIGALRM kept from the loader's threads (2026-12-20, Batocera box) |  |  | not in the test |  |
 | `wmmt4` | Wangan Midnight Maximum Tune 4 | namcoes3 | boots to attract mode on the Batocera box (2026-12-20, EmulationStation launch); play not tested | not tested | attract mode (2026-12-20, Batocera box) |  |  | not in the test |  |
 | `wmmt5dxp` | Wangan Midnight Maximum Tune 5DX+ | namcoes3 | boots to attract mode on the Batocera box (2026-12-20, EmulationStation launch); play not tested | not tested | attract mode (2026-12-20, Batocera box) |  |  | not in the test |  |
+| `super-dragon-ball-heroes` | Super Dragon Ball Heroes | namcoes3 | profile added (Chinese release, ROM 2.02): the payload answers the cabinet library, the play mat's card scanner (virtual mat and card binder), the Hero License reader and the arcade server; not yet verified by hand | runs: attract mode / title screen | not tested yet |  | lamps (JVS) | not in the test |  |
 | `we-dancing-online-2` | We Dancing Online 2 | igspc | boots to attract mode on the Batocera box (2026-12-20, EmulationStation launch); play not tested | not tested | attract mode (2026-12-20, Batocera box) |  |  | not in the test |  |
+| `sango-mario` | SangoMario | igspc | profile added (Linux loader, panel game, six seats as Ocean Party); not yet verified | not tested | not tested yet |  |  | not in the test |  |
 | `wheel-of-fortune` | Wheel of Fortune | rawthrills | boots to attract mode on the Batocera box (2026-12-20, EmulationStation launch); play not tested | not tested | attract mode (2026-12-20, Batocera box) |  |  | not in the test |  |
 | `worlds-largest-pacman` | World's Largest Pac-Man | rawthrills | boots to attract mode on the Batocera box (2026-12-20, EmulationStation launch); play not tested | not tested | attract mode (2026-12-20, Batocera box) |  |  | not in the test |  |
+| `monopoly-arcade` | Monopoly Arcade | rawthrills | profile added (Linux loader, 1920x1080); not yet verified | not tested | not tested yet |  |  | not in the test |  |
 <!-- GAMELIST END -->
 
 ## Thanks
