@@ -128,7 +128,8 @@ then **the game's folder**, each in quotes. Pick the one that fits where your fo
 ```
 
 **B. The loader and the game in different places** (here `C:\openarcade launcher` and
-`C:\Games`). Write the full paths, and add `--root` with the loader's folder at the end:
+`C:\Games`). Write the full paths. The `--root` at the end names the loader's folder, so it always
+finds its own files:
 
 ```bat
 @echo off
