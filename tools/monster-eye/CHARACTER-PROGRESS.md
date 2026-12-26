@@ -153,3 +153,89 @@ test game contains the preceding Betty03 import. Live playback remains pending.
 Generated models, reference textures, fitting/export scripts and test games stay
 in the ignored character kit; this Git checkpoint contains importer code and
 progress notes, not those generated assets.
+
+### Jack 06 / Betty 04 — rear closure and temple coverage
+
+The final Betty03 cap-clearance adjustment was exported, imported and checked
+in four original intro poses before the user's live test. The user found the
+profile hair much better, then requested more coverage above the ear and just
+before the sunglasses; Jack's head appeared transparent from behind.
+
+Local `work/facefit-mpfb/out/betty-04/` extends only the scalp cap edge and reduces
+its wide alpha fade. The longer curtains and ponytail are retained; `head.tsv`
+matches Betty03 byte for byte. Sunglasses arms are seated over the added cap so
+the hair does not hide them. `profile-before-after.jpg` and `hair-before-after.jpg`
+compare matching cameras. Face: 28,421 vertices/63 bones; hair: 36,498/12.
+
+Local `work/facefit-mpfb/out/jack-06/` fixes an open underside left by the neck
+export: the preliminary height trim created edges that the subsequent bisect-only
+cap did not fill. The new exporter fills all remaining boundary edges and checks
+closure. Welded head boundary edges drop from 108 to zero, with zero nonmanifold
+edges. Facial shape and Jack05 hair are retained; the closure requires a new UV
+bake. `head-closure-before-after.jpg` shows the same original intro pose.
+Face: 19,376 vertices/63 bones; hair: 37,332/1.
+
+Both revisions are imported in `work/facefit-betty/review-facefit-game/`, using
+the existing `run-review.sh`. Four static intro poses per character and original
+bind/finite/normalized-weight checks passed. Serialized changes versus the
+previous Jack05/Betty03 copy are confined to 64,69,101,153,156,160; Jack's hair,
+bodies, stages and unrelated objects match. The local READMEs record reproduction
+scripts. User live acceptance of these corrections remains pending.
+
+### Betty 05 — restore the current game's hairstyle
+
+The user preferred Betty's hair in `games/arcadepc/MonsterEye5D` and found the
+Betty04 crown cap-like. The review now uses that game's complete hair mesh153
+and texture69 unchanged, including its original 12-bone skin weights. The FaceFit
+head and eyes are retained; sunglasses are seated over the restored crown.
+A crown/long-curtain hybrid left a visible fringe join and was not used for the
+final test. Betty05 therefore restores the complete baseline hairstyle, including
+its side locks and ponytail, rather than retaining Betty03's longer curtains.
+
+`work/facefit-mpfb/out/betty-05/current-game-hair-before-after.jpg` and its four
+`game-after-pose-*.jpg` show the final game model. The packed Blender scene was
+updated to the complete baseline hair. Its README distinguishes earlier hybrid
+draft exports/renders from the final assets; do not reimport that draft hair.tsv.
+The authoritative review hair is a direct serialized copy from the current game.
+
+The existing Betty review copy now contains Jack06 plus Betty05. Hair153/69 are
+byte-identical to the current original; `head.tsv` matches Betty04. Changes versus
+the previous review are limited to69,101,153,160; Jack, bodies, stages and other
+objects match. Four static intro poses passed. The original game is untouched.
+Live acceptance of the restored hairstyle with the fitted face remains pending.
+
+## Betty 09 / Jack 06 scaled — generated head target, lid binding, head size
+
+Betty's head is no longer shaped by hand. A clean 1440p front frame of her was
+turned into a mesh by an image-to-3D model (Hunyuan3D-2, run locally), and the
+rigged head is wrapped onto it: MediaPipe landmarks on a front render of both,
+a thin-plate warp, then a snap of the visible face onto the generated surface.
+The rig, the hair, the ponytail and the sunglasses are kept. The lower face is
+stretched to the proportions measured on the videos and given by the rig's own
+markers (nose tip .66, mouth 1.10, chin 1.72 eye distances below the eyes); the
+eye openings are kept out of the snap and shaped separately. Scripts stay local
+in the kit: `work/facefit-mpfb/cl/b7-paint.py`, `b9-wrap.py`, `h-pose.py`.
+
+What the user judged, in game, at the Stage 4 doors against a video frame of the
+same shot:
+
+- The outer half of each eye drooped and looked distorted in every expression.
+  The cause was the skin, not the shape: the importer weighted each vertex to
+  the face markers by distance alone, the lid markers sit towards the outer half
+  of the eye and the outer brow marker is close to the outer corner. Betty's lids
+  now follow their own lid marker (`FMarker10`..`13`) evenly over the eye's width,
+  the corners stay put and the brow markers no longer pull the lids. The export
+  gives the eye line and its tilt in `eyeline.tsv`.
+- The brows have to be painted rising towards the temple at rest: the door
+  animation lifts their inner end, and they then come out nearly horizontal as
+  in the video.
+- Jack's head was too small against the same body (eyes 60 px apart for 70 in
+  the video at the same framing). An export's `scale.tsv` (factor, pivot y,
+  pivot z) grows head, eyes and hair about a point at the top of the neck after
+  the weights were found; Jack 06 uses 1.14.
+
+The user accepted both "for now". Both are in the review copy and in the game
+folder (objects 64, 101, 105, 146, 153, 156, 160 of `sharedassets2.assets`; the
+previous file is kept beside it). Still open on Betty: the eye opening is
+flatter than in the video, the nose larger, the jaw less tapered, and the
+texture is painted, not taken from the video.
