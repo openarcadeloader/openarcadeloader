@@ -45,6 +45,9 @@ public static partial class MonsterEyeRebuild
         Directory.CreateDirectory(output);
         foreach (var c in File.ReadAllLines(Path.Combine(tools, "lost-objects.tsv")).Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('\t')).Where(c => c.Length > 4))
         {
+            string only = Environment.GetEnvironmentVariable("MONSTEREYE_PREVIEW_HERO");
+            if (!string.IsNullOrEmpty(only) && !c[4].StartsWith(only, StringComparison.OrdinalIgnoreCase)
+                && !(only == "Doctor" && c[4].StartsWith("doctor", StringComparison.OrdinalIgnoreCase))) continue;
             var at = c[3].Split(':');
             if (c[2] == "texture" && at[0] == "hero") HeroTexture(DataDir, c[4], c[3].Substring(5));
             else if (c[2] == "texture" && at[0] == "strands") StrandTexture(c[4], c[3].Substring(8));
@@ -242,6 +245,7 @@ public static partial class MonsterEyeRebuild
             case "torso": return rect(0.5, 1.0, 0.5, 1.0);
             case "arm": return rect(0.0, 0.25, 0.5, 0.75);
             case "leg": return new[] { (float)(0.25 + e + (0.25 - 2 * e) * a), (float)(0.75 - e - (0.5 - 2 * e) * t) };
+            case "legleft": return rect(0.25, 0.5, 0.75, 1.0);
             case "shoe": return rect(0.5, 0.75, 0.25, 0.5);
             case "hand": return rect(0.75, 1.0, 0.25, 0.5);
             case "collar": return rect(0.75, 1.0, 0.0, 0.25);
@@ -256,7 +260,8 @@ public static partial class MonsterEyeRebuild
     sealed class BodyProfile
     {
         public double[] W, F, B; public double Bust, Pecs, Belly;
-        public double[] Arm, Leg; public double Neck;
+        public double[] Arm, Leg; public double Neck, NeckLift;
+        public bool JoinedNeck;
         public static BodyProfile Get(string hero)
         {
             var t = BodyRow(hero, "torso"); var l = BodyRow(hero, "limbs");
@@ -268,6 +273,8 @@ public static partial class MonsterEyeRebuild
                 Arm = RowNums(l, "arm", new[] { 0.075, 0.065, 0.052, 0.055, 0.04 }),
                 Leg = RowNums(l, "leg", new[] { 0.14, 0.115, 0.083, 0.09, 0.052 }),
                 Neck = RowNum(l, "neck", 0.08),
+                NeckLift = RowNum(t, "necklift", hero == "Betty" ? 0.07 : 0),
+                JoinedNeck = RowNum(t, "neckjoin", 0) != 0,
             };
         }
     }
@@ -323,7 +330,9 @@ public static partial class MonsterEyeRebuild
         var crotch = Sub(P(pelvis), Scale(up, 0.12 * U));
         var line = new List<double[]> { crotch, P(pelvis), P(spine) };
         if (spine1 >= 0) line.Add(P(spine1));
-        line.Add(P(neck));
+        // Fit the visible trapezius/collar height independently of the neck joint.
+        // The cabinet's stylized proportions have a shorter exposed neck; bones stay fixed.
+        line.Add(Add(P(neck), Scale(up, prof.NeckLift * U)));
         double sHip = NearestOnPolyline(line, Scale(Add(P(thL), P(thR)), 0.5));
         double sSh = NearestOnPolyline(line, Scale(Add(P(uaL), P(uaR)), 0.5));
         sSh = Math.Min(sSh, 0.94);
@@ -353,6 +362,11 @@ public static partial class MonsterEyeRebuild
             }
             return new[] { w * ex(x) * U, (y > 0 ? f : b) * ex(y) * U };
         };
+        // Shoulder patches meet the torso at identical boundary positions and skin.
+        // The readable arms keep their original topology beyond the deltoid.
+        var armholes = new Dictionary<string, List<int>>();
+        Ring neckBase = null;
+        int neckBaseVertex = -1;
         int torsoFrom = m.V.Count, torsoTo = m.V.Count;
         if (part != "down")
         {
@@ -385,7 +399,9 @@ public static partial class MonsterEyeRebuild
         // per vertex skin over the shoulders, the bust and the hips: rings hold one skin, so the
         // torso's vertices are skinned after (by their place)
         int torsoFirst = m.V.Count;
-        Tube(m, rings, torsoSides, (ph, v) => uvMap(RegionUv("torso", ph, v)), true, true, 0.12, 0.3);
+        neckBaseVertex = torsoFirst + torsoRings * (torsoSides + 1);
+        neckBase = rings[rings.Count - 1];
+        Tube(m, rings, torsoSides, (ph, v) => uvMap(RegionUv("torso", ph, v)), true, !prof.JoinedNeck, 0.12, 0.3);
         double[] dummy;
         for (int v = torsoFirst; v < m.V.Count; v++)
         {
@@ -407,6 +423,25 @@ public static partial class MonsterEyeRebuild
             int[] bi; float[] bw; SkinOf(ws, out bi, out bw); m.BI[v] = bi; m.BW[v] = bw;
         }
         torsoTo = m.V.Count;
+        // Mark a boundary on each side of the chest for an integrated shoulder.
+        // Keep the neck ring and the axilla below it intact.
+        int low = Math.Max(1, (int)Math.Round((sSh - 0.10) * torsoRings));
+        int high = Math.Min(torsoRings - 1, (int)Math.Round((sSh + 0.07) * torsoRings));
+        foreach (string side in new[] { "L", "R" })
+        {
+            int mid = side == "L" ? torsoSides * 3 / 4 : torsoSides / 4;
+            int j0 = mid - 4, j1 = mid + 4;
+            var loop = new List<int>();
+            for (int j = j0; j < j1; j++) loop.Add(torsoFirst + low * (torsoSides + 1) + j);
+            for (int i = low; i < high; i++) loop.Add(torsoFirst + i * (torsoSides + 1) + j1);
+            for (int j = j1; j > j0; j--) loop.Add(torsoFirst + high * (torsoSides + 1) + j);
+            for (int i = high; i > low; i--) loop.Add(torsoFirst + i * (torsoSides + 1) + j0);
+            armholes[side] = loop;
+            // Retain the torso behind the shoulder patch as an internal closure. The
+            // readable first-person arm has a differently shaped open edge; keeping this
+            // surface prevents cracks during animation without altering that source mesh.
+
+        }
         }
         // a piece of cloth over the torso: `at` (u, v 0..1) gives its place on the torso (s along,
         // angle round) and how far off its surface, outward and up (U); outside and lining, each
@@ -491,7 +526,33 @@ public static partial class MonsterEyeRebuild
                         C = c, V = s, BI = bi, BW = bw,
                         Off = ph =>
                         {
-                            var o = Add(Scale(fr, Math.Cos(ph) * rad), Scale(lf, Math.Sin(ph) * rad));
+                            double ca = Math.Cos(ph), si = Math.Sin(ph);
+                            double depth = 1, breadth = 1, offset = 0;
+                            if (region == "leg" || region == "legleft")
+                            {
+                                // The calf mass sits behind the tibia; the front of the shin
+                                // is flatter. Knees remain narrower than the thigh and calf.
+                                double calfMass = Math.Exp(-Math.Pow((s - 0.76) / 0.13, 2));
+                                depth = 1 + 0.08 * Math.Exp(-Math.Pow((s - 0.30) / 0.16, 2)) + (ca < 0 ? 0.16 : -0.07) * calfMass;
+                                breadth = 1 - 0.07 * Math.Exp(-Math.Pow((s - 0.56) / 0.07, 2));
+                                if (hero == "Jack")
+                                {
+                                    // Broad compression folds above/below the knee, smaller at
+                                    // the trouser cuff; no periodic corrugation on exposed skin.
+                                    offset = U * (0.0040 * Math.Exp(-Math.Pow((s - 0.49 - 0.013 * si) / 0.022, 2))
+                                        - 0.0025 * Math.Exp(-Math.Pow((s - 0.54 + 0.013 * si) / 0.018, 2))
+                                        + 0.0030 * Math.Exp(-Math.Pow((s - 0.61 - 0.018 * si) / 0.025, 2))
+                                        + 0.0035 * Math.Exp(-Math.Pow((s - 0.91 + 0.012 * si) / 0.025, 2)));
+                                }
+                            }
+                            else if (region == "arm" && !readableArms && pts.Count > 2)
+                            {
+                                // Upper arms and forearms have different cross sections; a
+                                // subtle rear triceps plane replaces the cylindrical silhouette.
+                                depth = 0.94 + (ca < 0 ? 0.08 : 0.03) * Math.Exp(-Math.Pow((s - 0.22) / 0.22, 2));
+                                breadth = 1 - 0.07 * Math.Exp(-Math.Pow((s - 0.48) / 0.09, 2));
+                            }
+                            var o = Add(Scale(fr, ca * (rad + offset) * depth), Scale(lf, si * (rad + offset) * breadth));
                             if (fa != null) { var ax = Norm(Perp(fa, dir)); o = Sub(o, Scale(ax, Dot(o, ax) * (1 - fl))); }
                             return o;
                         },
@@ -503,9 +564,58 @@ public static partial class MonsterEyeRebuild
         // the neck: from the shoulders' top into the head
         if (part != "down")
         {
+            if (prof.JoinedNeck)
+            {
+                // Continue the torso's actual terminal ring into the jaw. The old
+                // independent cylinder began below the collar and used a different
+                // centre line; in the intro it read as a long, flat-ended stalk.
+                // Matching boundary positions and weights also share smooth normals.
+                // The Biped Head pivot is below/behind the visible skull. Ending a
+                // tube there leaves a gap in the intro. Seat its hidden terminal
+                // ring inside the fitted skull, in the face's anatomical frame.
+                var face = Face.Get(DataDir, hero);
+                var insideHead = new[] { 0.0, -0.65, -0.65 };
+                var top = face.ToWorld(insideHead);
+                var rr = new List<Ring> { neckBase };
+                const int neckRings = 12;
+                for (int i = 1; i <= neckRings; i++)
+                {
+                    double t = (double)i / neckRings, taper = Smooth(t / 0.65);
+                    double radius = prof.Neck * U * (1 - 0.08 * Math.Sin(Math.PI * t));
+                    double headWeight = Smooth(t);
+                    Func<double, double[]> headOffset = ph =>
+                    {
+                        var local = new[] { Math.Sin(ph) * radius / face.E, 0, Math.Cos(ph) * radius * 0.90 / face.E };
+                        if (face.Native != null)
+                        {
+                            double length = Len(local), hit = face.Native.Ray(insideHead, Norm(local));
+                            if (double.IsNaN(hit) || hit <= 0) throw new InvalidDataException(hero + ": neck ring misses fitted skull");
+                            if (length > hit * 0.85) local = Scale(local, hit * 0.85 / length);
+                        }
+                        return Scale(face.DirToWorld(local), face.E);
+                    };
+                    int[] bi; float[] bw;
+                    SkinOf(new[] { new KeyValuePair<int, double>(B(neck), 1 - headWeight), new KeyValuePair<int, double>(B(head), headWeight) }, out bi, out bw);
+                    rr.Add(new Ring {
+                        C = Lerp3(neckBase.C, top, t), V = t, BI = bi, BW = bw,
+                        Off = ph => Lerp3(neckBase.Off(ph), headOffset(ph), taper),
+                    });
+                }
+                int joinedFirst = m.V.Count;
+                Tube(m, rr, 56, (ph, v) => uvMap(RegionUv("neck", ph, v)), false, true, 0, 0.12);
+                for (int j = 0; j <= 56; j++)
+                    if (Len(Sub(m.V[neckBaseVertex + j], m.V[joinedFirst + j])) > 1e-8
+                        || !m.BI[neckBaseVertex + j].SequenceEqual(m.BI[joinedFirst + j])
+                        || !m.BW[neckBaseVertex + j].SequenceEqual(m.BW[joinedFirst + j]))
+                        throw new InvalidDataException(hero + ": neck/torso boundary differs in position or skin");
+                Console.WriteLine("{0}: joined neck {1:0.000} m, radius {2:0.000} m", hero, Len(Sub(top, neckBase.C)), prof.Neck * U);
+            }
+            else
+            {
             var top = Add(P(head), Scale(Norm(Sub(P(head), P(neck))), 0.06 * U));
             var start = Sub(P(neck), Scale(up, 0.06 * U));
             chain(new List<double[]> { start, P(neck), top }, new List<int> { neck, head }, new[] { prof.Neck * 1.15, prof.Neck * 1.05, prof.Neck, prof.Neck * 0.95, prof.Neck * 0.9 }, "neck", frontHip, 1, false, true, null);
+            }
         }
         // the legs: hip, knee, ankle, then the shoe from the heel to the toe
         foreach (string side in part == "up" ? new string[0] : new[] { "L", "R" })
@@ -514,7 +624,7 @@ public static partial class MonsterEyeRebuild
             if (th < 0 || calf < 0 || foot < 0) continue;
             // from inside the hips (toward the body's middle and up), the thigh's top inside the torso
             var hipTop = Add(Add(P(th), Scale(up, 0.07 * U)), Scale(Sub(P(pelvis), P(th)), 0.5));
-            chain(new List<double[]> { hipTop, P(th), P(calf), P(foot) }, new List<int> { th, th, calf }, new[] { prof.Leg[0] * 0.45, prof.Leg[0] * 0.72, prof.Leg[0] * 0.92, prof.Leg[1] * 1.02, prof.Leg[2], prof.Leg[3], prof.Leg[4] }, "leg", frontHip, 1, true, false, null);
+            chain(new List<double[]> { hipTop, P(th), P(calf), P(foot) }, new List<int> { th, th, calf }, new[] { prof.Leg[0] * 0.45, prof.Leg[0] * 0.72, prof.Leg[0] * 0.92, prof.Leg[1] * 1.02, prof.Leg[2], prof.Leg[3], prof.Leg[4] }, hero == "Betty" && side == "L" ? "legleft" : "leg", frontHip, 1, true, false, null);
             // the shoe: heel behind the ankle, the ball (the toe bone), the tip
             var shin = Norm(Sub(P(calf), P(foot)));
             var toeP = toe >= 0 ? P(toe) : Add(P(foot), Scale(Norm(Perp(frontHip, shin)), 0.18 * U));
@@ -524,8 +634,92 @@ public static partial class MonsterEyeRebuild
             var ball = Add(toeP, Scale(shin, 0.012 * U));
             var tip = Add(Add(toeP, Scale(fwd, 0.085 * U)), Scale(shin, 0.0 * U));
             int toeB = toe >= 0 ? toe : foot;
-            chain(new List<double[]> { heel, mid, ball, tip }, new List<int> { foot, foot, toeB }, new[] { 0.055, 0.062, 0.064, 0.062, 0.058, 0.05, 0.03 }, "shoe", shin, 0.62, true, true, shin);
+            // Shoes have a level sole, an instep and a broad toe box. The former
+            // elliptical tube gave every hero the same tapered, floating bean foot.
+            var shoeLeft = Norm(Cross(shin, fwd));
+            double sole = Dot(heel, shin) - 0.038 * U;
+            var shoeRings = new List<Ring>();
+            var shoeKeys = new[] { 0.0, 0.12, 0.35, 0.65, 0.87, 1.0 };
+            var shoeWidths = new[] { 0.037, 0.054, 0.057, 0.062, 0.060, 0.043 };
+            var shoeHeights = new[] { 0.073, 0.102, 0.119, 0.080, 0.065, 0.050 };
+            const int shoeRows = 20;
+            for (int k = 0; k <= shoeRows; k++)
+            {
+                double t = (double)k / shoeRows;
+                double w = Curve(shoeKeys, shoeWidths, t) * U, h = Curve(shoeKeys, shoeHeights, t) * U;
+                var c = Lerp3(heel, tip, t); c = Add(c, Scale(shin, sole + h * 0.5 - Dot(c, shin)));
+                // The outsole arches slightly beneath the instep; the heel and forefoot
+                // remain on the same support plane. Cross sections have a flat underside.
+                double arch = 0.008 * U * Math.Exp(-Math.Pow((t - 0.38) / 0.17, 2));
+                int[] bi; float[] bw;
+                SkinOf(new[] { new KeyValuePair<int, double>(B(foot), 1 - Smooth((t - 0.55) / 0.4)), new KeyValuePair<int, double>(B(toeB), Smooth((t - 0.55) / 0.4)) }, out bi, out bw);
+                shoeRings.Add(new Ring { C = c, V = t, BI = bi, BW = bw, Off = ph =>
+                {
+                    double z = Math.Cos(ph), x = Math.Sin(ph);
+                    // A soft square gives a sole edge without making a box-shaped shoe.
+                    double across = Math.Sign(x) * Math.Pow(Math.Abs(x), 0.72) * w;
+                    double vertical = z > 0 ? Math.Pow(z, 0.86) * h * 0.5 : -h * 0.5 + arch;
+                    return Add(Scale(shoeLeft, across), Scale(shin, vertical));
+                }});
+            }
+            Tube(m, shoeRings, 28, (ph, v) => uvMap(RegionUv("shoe", ph, v)), true, true, 0.24, 0.25);
         }
+        // A shoulder surface from the torso's armhole to the first upper-arm section.
+        // Preserve the perimeter and its skin exactly, then blend to the upper-arm bone.
+        Action<string, int, double[], double, double[]> shoulderJoin = (side, ua, end, radius, axis) =>
+        {
+            var loop = armholes[side];
+            var fr = Norm(Perp(frontHip, axis)); var lf = Norm(Cross(fr, axis));
+            var centre = Scale(loop.Select(i => m.V[i]).Aggregate(new double[3], Add), 1.0 / loop.Count);
+            var projected = loop.Select(i => new[] { Dot(Sub(m.V[i], centre), fr), Dot(Sub(m.V[i], centre), lf) }).ToArray();
+            double signedArea = 0;
+            for (int j = 0; j < projected.Length; j++) { var a = projected[j]; var b = projected[(j + 1) % projected.Length]; signedArea += a[0] * b[1] - a[1] * b[0]; }
+            double fitX = 0, fitY = 0;
+            for (int j = 0; j < projected.Length; j++)
+            {
+                double a = Math.Atan2(projected[j][1], projected[j][0]) - (signedArea < 0 ? -1 : 1) * 2 * Math.PI * j / projected.Length;
+                fitX += Math.Cos(a); fitY += Math.Sin(a);
+            }
+            double angle0 = Math.Atan2(fitY, fitX);
+            // The torso opening bends over the shoulder and need not be star-shaped in
+            // projection. A monotone winding prevents the sleeve surface folding back.
+            var angles = loop.Select((v, j) => angle0 + (signedArea < 0 ? -1 : 1) * 2 * Math.PI * j / loop.Count).ToArray();
+            // UV islands cannot be linearly blended: doing so samples unrelated clothes
+            // between the torso and skin cells. Duplicate the seam at identical positions;
+            // MeshLists.Normals joins its shading by position while each side keeps its UV.
+            Func<double, double> wrapped = a => Math.Atan2(Math.Sin(a), Math.Cos(a));
+            var prev = loop.Select((v, j) => m.Add(m.V[v], uvMap(RegionUv("arm", wrapped(angles[j]), 0)), m.BI[v], m.BW[v])).ToList();
+            const int steps = 8;
+            for (int k = 1; k <= steps; k++)
+            {
+                double t = (double)k / steps, q = Smooth(t);
+                var row = new List<int>();
+                for (int j = 0; j < loop.Count; j++)
+                {
+                    int source = loop[j]; double ph = angles[j];
+                    var target = Add(end, Add(Scale(fr, radius * Math.Cos(ph)), Scale(lf, radius * Math.Sin(ph))));
+                    var p = Lerp3(m.V[source], target, q);
+                    // A broad deltoid and a tucked axilla, rather than a sphere on a tube.
+                    double top = Math.Max(0, Dot(Norm(Sub(m.V[source], centre)), up));
+                    p = Add(p, Scale(up, 0.009 * U * Math.Sin(Math.PI * t) * top));
+                    var ws = new List<KeyValuePair<int, double>>();
+                    for (int b = 0; b < 4; b++) ws.Add(new KeyValuePair<int, double>(m.BI[source][b], m.BW[source][b] * (1 - q)));
+                    ws.Add(new KeyValuePair<int, double>(B(ua), q));
+                    int[] bi; float[] bw; SkinOf(ws, out bi, out bw);
+                    var armuv = uvMap(RegionUv("arm", wrapped(ph), 0));
+                    row.Add(m.Add(p, armuv, bi, bw));
+                }
+                for (int j = 0; j < loop.Count; j++)
+                {
+                    int j1 = (j + 1) % loop.Count;
+                    // Keep the entire patch coherently wound. At the concave axilla a
+                    // triangle's centre-relative test can flip individual faces inward.
+                    if (signedArea >= 0) m.T.AddRange(new[] { prev[j], row[j], prev[j1], prev[j1], row[j], row[j1] });
+                    else m.T.AddRange(new[] { prev[j], prev[j1], row[j], prev[j1], row[j1], row[j] });
+                }
+                prev = row;
+            }
+        };
         // the arms (without a readable one): shoulder, elbow, wrist, then the hand
         foreach (string side in part == "down" ? new string[0] : new[] { "L", "R" })
         {
@@ -535,16 +729,18 @@ public static partial class MonsterEyeRebuild
             if (readableArms)
             {
                 // the sleeve's or skin's top over the shoulder, to where the readable arm begins
-                var stubEnd = Add(P(ua), Scale(Sub(P(fa), P(ua)), 0.29));
+                var stubEnd = Add(P(ua), Scale(Sub(P(fa), P(ua)), 0.40));
                 // from inside the torso's shoulder (toward the neck, the collar bone's), no ball on the shoulder
                 int cl = find(" " + side + " Clavicle"); if (cl < 0) cl = ua;
-                var inside = Sub(Lerp3(P(ua), P(neck), 0.4), Scale(up, 0.045 * U));
                 double r0 = prof.Arm[0];
-                chain(new List<double[]> { inside, P(ua), stubEnd }, new List<int> { cl, ua }, new[] { r0 * 0.5, r0 * 0.68, r0 * 0.8, r0 * 0.87, r0 * 0.88, r0 * 0.84, r0 * 0.74, r0 * 0.58, r0 * 0.35 }, "arm", frontHip, 1, true, true, null);
+                var join = Add(P(ua), Scale(Sub(P(fa), P(ua)), 0.16));
+                shoulderJoin(side, ua, join, r0 * 0.87 * U, outward);
+                chain(new List<double[]> { join, stubEnd }, new List<int> { ua }, new[] { r0 * 0.87, r0 * 1.02, r0 * 0.94 }, "arm", frontHip, 1, false, true, null);
                 continue;
             }
-            var start = Sub(P(ua), Scale(outward, 0.05 * U));
-            chain(new List<double[]> { start, P(ua), P(fa), P(hand) }, new List<int> { ua, ua, fa }, new[] { prof.Arm[0] * 0.8, prof.Arm[0] * 0.95, prof.Arm[0], prof.Arm[1], prof.Arm[2], prof.Arm[3], prof.Arm[4] }, "arm", frontHip, 1, true, false, null);
+            var start = Add(P(ua), Scale(Sub(P(fa), P(ua)), 0.16));
+            shoulderJoin(side, ua, start, prof.Arm[0] * U, outward);
+            chain(new List<double[]> { start, P(fa), P(hand) }, new List<int> { ua, fa }, new[] { prof.Arm[0], prof.Arm[1], prof.Arm[2], prof.Arm[3], prof.Arm[4] }, "arm", frontHip, 1, false, false, null);
             // a loose rolled sleeve over the upper arm (limbs `sleeve=<end>,<looser>`: Bruce's), its
             // turned up cuff; painted as the collar
             var sl = RowNums(BodyRow(hero, "limbs"), "sleeve", null);
@@ -829,7 +1025,7 @@ public static partial class MonsterEyeRebuild
     {
         var a = spec.Split(':');
         string hero = a[0];
-        const int size = 2048;
+        int size = hero == "Betty" || hero == "Jack" ? 4096 : 2048;
         var sheet = HeroSheet(hero, size);
         if (a.Length < 3)
         {
@@ -838,7 +1034,15 @@ public static partial class MonsterEyeRebuild
         }
         int aw, ah;
         var atlas = DecodeTexture(folder, a[1], long.Parse(a[2]), out aw, out ah);
-        if (aw != size || ah != size) throw new InvalidDataException(spec + ": the atlas is not " + size);
+        if (aw != size || ah != size)
+        {
+            // Preserve the readable atlas' normalized UVs while giving the new photo
+            // cell its own close-up resolution. Replication adds no invented detail.
+            var resized = new byte[size * size * 4];
+            for (int y = 0; y < size; y++) for (int x = 0; x < size; x++)
+                Buffer.BlockCopy(atlas, ((y * ah / size) * aw + x * aw / size) * 4, resized, (y * size + x) * 4, 4);
+            atlas = resized;
+        }
         var px = new byte[2 * size * size * 4];
         for (int y = 0; y < size; y++)
         {
@@ -878,7 +1082,7 @@ public static partial class MonsterEyeRebuild
         var px = new byte[size * size * 4];
         var skin = HeroColour(pal, "skin", "D9A890");
         byte[] face = null;
-        const int faceSize = 512;   // the sheet's cell
+        int faceSize = size / 4;   // the sheet's cell
         if (pal.ContainsKey("photo")) face = FacePhoto(hero, faceSize, skin.Select(c => (int)(c * 255)).ToArray());
         Action<int, int, double[], double> put = (x, y, c, alpha) =>
         {
@@ -890,9 +1094,19 @@ public static partial class MonsterEyeRebuild
             for (int x = 0; x < size; x++)
             {
                 double u = (x + 0.5) / size, v = (y + 0.5) / size;
+                // Small unused corner of the spectacles cell, away from its centred
+                // colour sample. The articulated upper teeth use this cream swatch.
+                if ((hero == "Jack" || hero == "Betty") && u > 0.252 && u < 0.272 && v > 0.002 && v < 0.024)
+                { put(x, y, new[] { 0.85, 0.81, 0.71 }, 1); continue; }
+                if ((hero == "Jack" || hero == "Betty") && v > 0.002 && v < 0.024)
+                {
+                    if (u > 0.274 && u < 0.294) { put(x, y, new[] { 0.18, 0.05, 0.065 }, 1); continue; }
+                    if (u > 0.296 && u < 0.316) { put(x, y, new[] { 0.45, 0.18, 0.20 }, 1); continue; }
+                }
                 Func<double, double, double, double, double[]> local = (u0, u1, v0, v1) => new[] { ((u - u0) / (u1 - u0)) * 2 * Math.PI - Math.PI, (v - v0) / (v1 - v0) };
                 string region = null; double[] at = null;
                 if (u >= 0.5 && v >= 0.5) { region = "torso"; at = local(0.5, 1, 0.5, 1); }
+                else if (hero == "Betty" && u >= 0.25 && u < 0.5 && v >= 0.75) { region = "legleft"; at = local(0.25, 0.5, 0.75, 1.0); }
                 else if (u < 0.25 && v >= 0.5 && v < 0.75) { region = "arm"; at = local(0, 0.25, 0.5, 0.75); }
                 else if (u >= 0.25 && u < 0.5 && v >= 0.25 && v < 0.75) { region = "leg"; at = local(0.25, 0.5, 0.75, 0.25); }
                 else if (u >= 0.5 && u < 0.75 && v >= 0.25 && v < 0.5) { region = "shoe"; at = local(0.5, 0.75, 0.25, 0.5); }
@@ -1020,13 +1234,13 @@ public static partial class MonsterEyeRebuild
             if (region == "arm" || region == "hand") return skinC;
             if (region == "collar") return cami;
             if (region == "shoe") return Shade(C("boot", "221E22"), 0.85 + 0.35 * Math.Pow(Math.Max(0, Math.Cos(ph)), 4));
-            if (region == "leg")
+            if (region == "leg" || region == "legleft")
             {
                 // black shorts, a turned up denim hem, frayed; a holster's band round the thigh
                 double hem = 0.205 + 0.03 * Math.Cos(ph) + 0.004 * Math.Sin(ph * 60);
                 if (t < hem - 0.028) return Shade(C("shorts", "2C2834"), 0.92 + 0.1 * fbm(ph * 4, t * 10, 4));
                 if (t < hem) return Shade(C("denim", "7E93A6"), 0.8 + 0.35 * fbm(ph * 20, t * 120, 5));
-                if (t > 0.3 && t < 0.322) return C("shorts", "2C2834");
+                if (region == "leg" && t > 0.3 && t < 0.322) return C("shorts", "2C2834");
                 if (t > 0.76)
                 {
                     // calf boots, a fold at their top
@@ -1212,10 +1426,10 @@ public static partial class MonsterEyeRebuild
                 if (v < 0.06) on = true;
                 // the colour: dark roots, the strand's own shade, a lighter band, paler ends
                 var col = Mix(dark, baseC, Smooth((v - 0.02) / 0.25));
-                col = Mix(col, shade[si] > 0.5 ? light : dark, Math.Abs(shade[si] - 0.5) * 0.7);
+                col = Mix(col, shade[si] > 0.5 ? light : dark, Math.Abs(shade[si] - 0.5) * (name == "Jack_hair" ? 0.4 : 0.7));
                 double band = Math.Exp(-Math.Pow((v - 0.3 - 0.05 * Math.Sin(u * 20)) / 0.07, 2)) * hl[si];
-                col = Mix(col, light, Math.Min(1, 0.55 * band));
-                col = Mix(col, light, 0.25 * Smooth((v - 0.6) / 0.4));
+                col = Mix(col, light, Math.Min(1, (name == "Jack_hair" ? 0.18 : 0.55) * band));
+                col = Mix(col, light, (name == "Jack_hair" ? 0.10 : 0.25) * Smooth((v - 0.6) / 0.4));
                 if (v < 0.06) col = Mix(dark, baseC, 0.6);
                 int o = (y * size + x) * 4;
                 for (int k = 0; k < 3; k++) px[o + k] = (byte)Math.Max(0, Math.Min(255, col[k] * 255));
@@ -1377,21 +1591,24 @@ public static partial class MonsterEyeRebuild
         {
             double u0 = streakNow ? 0.01 : streaky ? 0.28 + rnd.NextDouble() * 0.45 : rnd.NextDouble() * 0.72, du = 0.26;
             int f0 = m.V.Count;
+            int acrossSteps = hero == "Jack" ? 4 : 1;
             for (int k = 0; k < pts.Count; k++)
             {
                 float v = (float)(0.06 + 0.93 * k / (pts.Count - 1));
                 int[] bi; float[] bw; SkinOf(skins[k], out bi, out bw);
                 var nrm = Norm(Sub(pts[k], f.C));
-                for (int side = 0; side < 2; side++)
+                for (int side = 0; side <= acrossSteps; side++)
                 {
-                    var p = Add(pts[k], Scale(across[k], (side == 0 ? -0.5 : 0.5) * widths[k]));
-                    m.Add(f.ToWorld(p), new[] { (float)(u0 + du * side), v }, bi, bw);
+                    double cross = (double)side / acrossSteps;
+                    var p = Add(pts[k], Scale(across[k], (cross - 0.5) * widths[k]));
+                    if (acrossSteps > 1) p = Add(p, Scale(nrm, 0.18 * widths[k] * Math.Sin(Math.PI * cross)));
+                    m.Add(f.ToWorld(p), new[] { (float)(u0 + du * cross), v }, bi, bw);
                     m.N[m.N.Count - 1] = Norm(f.DirToWorld(nrm));
                 }
             }
-            for (int k = 0; k + 1 < pts.Count; k++)
+            for (int k = 0; k + 1 < pts.Count; k++) for (int side = 0; side < acrossSteps; side++)
             {
-                int a0 = f0 + 2 * k, a1 = a0 + 1, b0 = a0 + 2, b1 = a0 + 3;
+                int a0 = f0 + (acrossSteps + 1) * k + side, a1 = a0 + 1, b0 = a0 + acrossSteps + 1, b1 = b0 + 1;
                 m.T.AddRange(new[] { a0, b0, a1, a1, b0, b1 });
             }
         };
@@ -1420,6 +1637,7 @@ public static partial class MonsterEyeRebuild
                 var nrm0 = Norm(Sub(p0, f.C));
                 double ang = f.Cyl(p0)[0], aa = Math.Abs(ang);
                 bool front = aa < 0.95 && p0[1] < 2.0;
+                if (front && row.ContainsKey("frontlocks")) continue;
                 double L = (aa < 0.9 ? len[0] : aa < 2.0 ? len[1] : len[2]) * (0.75 + 0.45 * rnd.NextDouble()) * (1 - 0.12 * layer);
                 double off0 = 0.06 + 0.07 * layer;
                 var dir = new double[3];
@@ -1434,7 +1652,11 @@ public static partial class MonsterEyeRebuild
                 else if (style == "ponytail" && tailRoot != null && !front) { toTail = true; L = Len(Sub(tailRoot, p0)) * 1.2; dir = Norm(Perp(Sub(tailRoot, p0), nrm0)); }
                 else if (front) dir = Norm(Perp(style == "ponytail" ? new[] { Math.Sign(p0[0] - partX + 1e-3) * fringe[0], fringe[1], fringe[2] } : sweep, nrm0));
                 else dir = Norm(Perp(Sub(p0, crown), nrm0));
-                if (front && row.ContainsKey("fringeend")) L = Math.Max(0.45, (p0[1] - RowNum(row, "fringeend", 0)) * 1.15 + RowNum(row, "shag", 0.35) * (rnd.NextDouble() - 0.5));
+                if (front && row.ContainsKey("fringeend"))
+                {
+                    double edge = RowNum(row, "fringeend", 0) + (hero == "Jack" ? 0.25 * p0[0] : 0);
+                    L = Math.Max(0.45, (p0[1] - edge) * 1.15 + RowNum(row, "shag", 0.35) * (rnd.NextDouble() - 0.5));
+                }
                 bool aside = parted || style == "ponytail" && front;
                 streakNow = front && Enumerable.Range(0, streaks.Length / 2).Any(k => p0[0] > streaks[2 * k] && p0[0] < streaks[2 * k + 1]) || rnd.NextDouble() < streakShare;
                 if (style == "ponytail" && front) L = len[0] * (0.8 + 0.4 * rnd.NextDouble());
@@ -1492,6 +1714,35 @@ public static partial class MonsterEyeRebuild
                 }
                 ribbon(pts, across, widths, skins);
             }
+        // Deliberately placed front locks, fitted to the part and cheek silhouette rather
+        // than hundreds of random scalp tangents. The back still follows the game's chains.
+        if (row.ContainsKey("frontlocks"))
+            foreach (int side in new[] { -1, 1 })
+                for (int lockNo = 0; lockNo < 18; lockNo++)
+                {
+                    double fan = (lockNo - 8.5) / 17, u = (lockNo % 6) / 5.0;
+                    var a = new[] { partX + fan * 0.22, 1.65 + 0.20 * u, -0.02 - 0.45 * u };
+                    var b = new[] { side * (0.70 + 0.50 * u), 1.25 + 0.35 * fan, 0.75 };
+                    var c = new[] { side * (1.18 + 0.17 * u), -0.10, 0.40 - 0.25 * u };
+                    var d = new[] { side * (1.02 + 0.17 * u), -1.60 - 0.38 * u, 0.15 - 0.3 * u };
+                    var pts = new List<double[]>(); var across = new List<double[]>();
+                    var widths = new List<double>(); var skins = new List<KeyValuePair<int, double>[]>();
+                    var chain = chains.Where(ch => ch.Key != ponytail).OrderBy(ch => Math.Abs(ch.Value[0].Value[0] - side)).Select(ch => ch.Value).FirstOrDefault();
+                    streakNow = lockNo % 7 == 2;
+                    for (int k = 0; k <= 18; k++)
+                    {
+                        double t = k / 18.0, s = 1 - t;
+                        var p = Add(Add(Scale(a, s * s * s), Scale(b, 3 * s * s * t)), Add(Scale(c, 3 * s * t * t), Scale(d, t * t * t)));
+                        p = keepOut(p, 0.07 + 0.012 * (lockNo / 6));
+                        var tangent = Add(Add(Scale(Sub(b, a), s * s), Scale(Sub(c, b), 2 * s * t)), Scale(Sub(d, c), t * t));
+                        pts.Add(p); across.Add(Norm(Cross(tangent, Norm(Sub(p, f.C)))));
+                        widths.Add((0.30 + 0.06 * u) * (1 - 0.97 * Math.Pow(t, 3)));
+                        double hang = Smooth((t - 0.45) / 0.55);
+                        int bone = chain == null ? headBone : chain.OrderBy(ch => Len(Sub(ch.Value, p))).First().Key;
+                        skins.Add(new[] { new KeyValuePair<int, double>(headBone, 1 - hang), new KeyValuePair<int, double>(bone, hang) });
+                    }
+                    ribbon(pts, across, widths, skins);
+                }
         streakNow = false;
         // the chains' own locks (the ponytail, the side locks): cards round each bone chain
         int perChain = (int)RowNum(row, "chaincards", 10);
@@ -1499,13 +1750,16 @@ public static partial class MonsterEyeRebuild
         {
             var q = ch.Value.Select(x => x.Value).ToList();
             bool tail = ch.Key == ponytail;
+            // Guided part-to-temple locks already use these side bones. Duplicating the
+            // entire chains makes a second pair of straight curtains below the jaw.
+            if (!tail && row.ContainsKey("frontlocks")) continue;
             var tip = Add(q[q.Count - 1], Scale(Sub(q[q.Count - 1], q[q.Count - 2]), tail ? 1.0 : 0.35));
             q.Add(tip);
             int cards = tail ? perChain : Math.Max(3, perChain / 2);
             for (int c = 0; c < cards * 2; c++)
             {
                 double th = 2 * Math.PI * (c + 0.5 * (c / cards)) / cards + rnd.NextDouble() * 0.3;
-                double spread = (tail ? RowNum(row, "tailwidth", 0.45) : 0.22) * (c < cards ? 1 : 0.5);
+                double spread = (tail ? RowNum(row, "tailwidth", 0.45) : 0.10) * (c < cards ? 1 : 0.5);
                 var pts = new List<double[]>(); var across = new List<double[]>(); var widths = new List<double>(); var skins = new List<KeyValuePair<int, double>[]>();
                 const int sub = 3;
                 for (int k = 0; k < q.Count - 1; k++)
@@ -1518,11 +1772,13 @@ public static partial class MonsterEyeRebuild
                         var radial = Add(Scale(e1, Math.Cos(th)), Scale(e2, Math.Sin(th)));
                         // fuller below the tie, tapering to the tips
                         double rad = spread * (tail ? (0.6 + 1.4 * Math.Sin(Math.Min(1, along * 1.6) * Math.PI / 2)) * (1 - 0.6 * along * along) : 1 - 0.5 * along);
-                        var pc = Add(Add(q[k], Scale(Sub(q[k + 1], q[k]), t)), Scale(radial, rad));
+                        var key = Enumerable.Range(0, q.Count).Select(i => (double)i).ToArray();
+                        var pc = Enumerable.Range(0, 3).Select(axisIndex => Curve(key, q.Select(p => p[axisIndex]).ToArray(), k + t)).ToArray();
+                        pc = Add(pc, Scale(radial, rad));
                         pc = keepOut(pc, 0.08);
                         pts.Add(pc);
                         across.Add(Norm(Cross(axis, radial)));
-                        widths.Add(width * (tail ? 1.3 : 1.0) * (1 - 0.7 * along));
+                        widths.Add(width * (tail ? 1.3 * (1 - 0.95 * along * along) : 0.55 * Math.Pow(1 - along, 1.7)));
                         int b0 = ch.Value[Math.Min(k, ch.Value.Count - 1)].Key, b1 = ch.Value[Math.Min(k + 1, ch.Value.Count - 1)].Key;
                         skins.Add(new[] { new KeyValuePair<int, double>(b0, 1 - t), new KeyValuePair<int, double>(b1, t) });
                     }
