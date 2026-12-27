@@ -125,6 +125,9 @@ pub fn init() {
         coin_held: [false; 2],
     });
     dinput::set_keyboard(keyboard);
+    // the system keyboard's states are only answered after this opt-in (issue #61: no control
+    // reached the game without it)
+    dinput::buffered_keyboard();
     serial::install_streaming("COM1", panel_write, panel_events);
     clock_init();
     log!("contra: keyboard from the virtual sticks, COM1 control panel, clock set");
