@@ -189,7 +189,8 @@ static HIDDEN_GAME: AtomicUsize = AtomicUsize::new(0);
 /// until the menu closes: still the active one, gamescope showed it alone, scaled to the whole
 /// screen (a black screen with a bright edge), and window managers kept it above the menu. Its
 /// size stays: the engine shows its window again when it is resized. (Time Crisis 5's game hides
-/// its window itself.)
+/// its window itself.) Under Wine only: native Windows shows the menu over the shrunk game, and
+/// there a hidden game did not come back (Lost Land Adventure) or lost its lower black bar.
 unsafe extern "system" fn create_window(
     ex: u32, class: *const u16, title: *const u16, style: u32, x: i32, y: i32, w: i32, h: i32, parent: usize, menu: usize, inst: usize, param: usize,
 ) -> usize {
@@ -234,7 +235,7 @@ unsafe extern "system" fn set_window_pos(hwnd: usize, after: isize, x: i32, y: i
         }
         return r;
     }
-    if !status && hwnd != 0 && after == HWND_BOTTOM && h < 800 {
+    if !status && hwnd != 0 && after == HWND_BOTTOM && h < 800 && wal_payload_common::registry::under_wine() {
         if unsafe { IsWindowVisible(hwnd) } != 0 {
             log!("launcher: test menu, the game's window is hidden");
             HIDDEN_GAME.store(hwnd, Ordering::Relaxed);

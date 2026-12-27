@@ -2788,7 +2788,8 @@ menu) starts `LLA\Binaries\Win64\DomeShooterGame-Win64-Shipping.exe`; they share
   active one: gamescope showed it alone, scaled to the whole screen (black with a bright edge),
   window managers kept it above the menu. The payload hides it instead (its size kept: the
   engine shows its window again when it is resized) and shows it when the launcher's window is
-  small again. Star Wars Battle Pod's launcher is the same (0x68420 / 0x68510, issue #64), with
+  small again. Under Wine only: native Windows shows the menu over the shrunk game, and a hidden
+  Lost Land Adventure did not come back there. Star Wars Battle Pod's launcher is the same (0x68420 / 0x68510, issue #64), with
   the same hooks. Its first show must stay
   (hidden, or shown without activation: the test menu pages were never built, a crash at
   0x48210 on the test switch). The test switch counts only with the operator panel bit
