@@ -19,7 +19,7 @@
 //! The master controller is a lever with 15 positions: emergency brake, brakes B8 to B1,
 //! neutral, power P1 to P5. `power` / `brake` move it one position, `neutral` / `emergency`
 //! jump there, and the right stick steps it too. The grip button is held by itself with any power. `WAL_DENSHA_LEVER_AXIS` follows an axis
-//! instead: `zuiki` (a ZUIKI MasCon, its own notches), or `ly`, `-ry`... (travel shared evenly).
+//! instead: `zuiki` (a ZUIKI MasCon, its own notches; should work, untested: we have none), or `ly`, `-ry`... (travel shared evenly).
 //!
 //! Natives for `WAL_MAP`: `power brake neutral emergency horn horn2 grip select enter test
 //! service coin tap`.
