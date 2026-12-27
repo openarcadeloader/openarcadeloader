@@ -1379,11 +1379,24 @@ Profile `nesica/densha-de-go`, `WAL_NESICA_GAME=densha` (`densha.rs`), `payload_
   sprung pedals (R2: P1-P5, L2: B1-B8), neutral once let go. The grip button is held by itself with any
   power (the game leaves a station only with it held while the lever is pulled). `WAL_DENSHA_LEVER_AXIS=zuiki` reads
   a ZUIKI MasCon's own notches (should work, from its published values, but untested: we do not have one; reports welcome), `ry` / `-ry` share an axis evenly.
-* **Free play** (`WAL_DENSHA_FREEPLAY`): the game's own setting, `IsFreeplay` written into `HardData.sav` (and its backup) in the `SaveGamePath` folder of `DefaultGame.ini` before the game loads it; the test mode that sets it on a cabinet does not open here.
-* **One-PC settings** (with free play only): the game reads a copy of the dump's `DefaultGame.ini` (in `WindowsLoader`) with the setup guide's `EnableGameSwitch=False` (no choice screen between the game and its reprint), `EnableMonitorHandling=False`, `WindowTopmost=False` and `SaveGamePath`'s first backslash doubled; with the dump's own, free play did not take. The dump's file is not changed.
-* **Resolution** (`WAL_DENSHA_RESOLUTION`, one screen's size): a copy of `DefaultGameUserSettings.ini` with the picture at twice that size.
-* **Screens**: the game draws one 3840x2160 picture (left, front, right views and the touch
-  panel). Its window keeps that size (shrunk to the monitor the screens were cut off); the
+* **Free play** (`WAL_DENSHA_FREEPLAY`, off by default; user 2026-12-27): the game's own setting,
+  `IsFreeplay` of `HardSaveGame` (a `BoolProperty` the file leaves out while off), written before
+  the game loads it into `HardData.sav` and `HardData_backup.sav` in the `SaveGamePath` folder of
+  `DefaultGame.ini` (`C:\DDGo`, made when missing). Without a save yet, it applies from the second
+  start. The test mode, where a cabinet sets it, does not open here (below).
+* **One-PC settings** (with free play only): the game reads a copy of the dump's `DefaultGame.ini`
+  (made in `WindowsLoader`, given through the file redirect) with the setup guide's
+  `EnableGameSwitch=False`, `EnableMonitorHandling=False`, `WindowTopmost=False` and
+  `SaveGamePath`'s first backslash doubled. With the dump's own settings free play did not take;
+  which of the four it needs was not narrowed down. So free play also skips the cabinet's choice
+  between the game and its reprint. The dump's file is not changed.
+* **Resolution** (`WAL_DENSHA_RESOLUTION`: one screen's size, "" the dump's 1920x1080): a copy of
+  `DefaultGameUserSettings.ini` with the picture twice as wide and high, and `WAL_WINDOW_SIZE` to
+  match, set before the window hooks read it (`densha::window_size`); a picture smaller than the
+  screen gets the screen's size and is stretched. Checked in game: 1280x720, 640x360 (stretched)
+  and the dump's own; 2560x1440 was not.
+* **Screens**: the game draws one picture, 3840x2160 by default (left, front, right views and the
+  touch panel). Its window keeps that size (shrunk to the monitor the screens were cut off); the
   present hook composes the screens into the visible part and the window is clipped to the
   primary monitor (`subwindow_d3d11::init_screens`). `WAL_DENSHA_SCREENS`: `cockpit`, `arcade`
   (the cabinet's proportions, after DDGUltrawide, MIT), `panorama`, `quad`. Display scaling is
@@ -1395,8 +1408,12 @@ Profile `nesica/densha-de-go`, `WAL_NESICA_GAME=densha` (`densha.rs`), `payload_
   for this game. NESiCA is not available. The dump ships `DisableNESYS=True`; with it off the game reads the
   card and talks to the NESYS emulation, but it asks its server for the player and mission data
   (card updates of JSON requests), which nothing answers: the mission list stays empty.
-* Untried: the `arcade`, `panorama` and `quad` layouts in game, the touchpad with a finger, the
-  test menu.
+* **Test mode does not open**: not by the board's test switch (R3, bit 12) and not by the setup
+  guide's Right Shift let through to the game (that change was taken out again). The game's
+  blueprints: the launcher level has no test handling, the logo level locks the test transition and
+  unlocks it, `OutGame` and `Shop` listen to that lock; the driving levels handle the switch through
+  `RouteLevelProcessComponent` (not tried while driving).
+* Untried: the `arcade`, `panorama` and `quad` layouts in game, the touchpad with a finger.
 
 ### 6.2b NESiCAxLive 2 (system `nesica2`, `crates/payload-nesica/src/nxl2.rs`)
 
@@ -12992,7 +13009,7 @@ Games status, one row per game id (`<gameid>.windowsloader` in the dump, a Linux
 | `puzzle-and-dragons-battle-tournament` | Puzzle & Dragons Battle Tournament | nesica | works (user: 100%); headless (2026-11-23): NESiCA play (registration, saves, returning card), story battles, gacha, free play, test menu; user: free play, red dot | Type X3 touch puzzle game (§6.2): Windows touches (`wmtouch.rs`: digitizer, WM_TOUCH from the mouse / gun / touchpad), SELECT on FastIO 0x08, coin counters, Type X3 reader, free play byte of the play settings kept on; NESYS HTTPS requests (0x26 / 0x27) to its title server (`puzzledragons_server.rs`), NESiCA registration and JSON card saves, Alive.txt answer |
 | `gunslinger-stratos-2` | Gunslinger Stratos 2 | nesica | user 100% (2026-11-17), G devices, two lightguns, free play, intro and attract movies; NESiCA play unavailable (no game server) | Type X3 64-bit twin-gun game (§6.2): x86_64 iDmacDrv64.dll, the two 2D sensor boards on COM1/COM3 (aim, triggers), levers and buttons on FastIO, two lightguns, reader bus reset fix, time mode kept off for free play, movies through GE quartz/msrle32 fixes (0123-0125) |
 | `gunslinger-stratos-3` | Gunslinger Stratos 3 | nesica | works (headless tests: first boot G device setup, test menu, attract with its movies, free play, guest play into a mission); NESiCA play and voice chat unavailable (no game servers) | Gunslinger Stratos 2's cabinet (§6.2): the same G devices and FastIO, the headset amplifier on COM4 emulated, the sound engine's "スピーカー" device name match patched (sound device error 10000008), the voice chat HUD skipped (no server: red box), free play in its settings object (+0x100) |
-| `densha-de-go` | Densha de GO!! | nesica | works (user 2026-12-27, PS4 pad: coin, menus, driving); **notice: do not enable NESiCA online**, there is no Taito server (the mission list stays empty); a ZUIKI MasCon should work but is untested (we have none) | Type X4 Unreal Engine 4 train simulator (§6.2): the cabinet's I/O board library emulated, four screens composed on one monitor, triggers or a ZUIKI MasCon as the master controller, touchpad as the touch panel |
+| `densha-de-go` | Densha de GO!! | nesica | works (user 2026-12-27, PS4 pad: coin, menus, driving), free play (option, off by default) and resolution choice; the test mode does not open; **notice: do not enable NESiCA online**, there is no Taito server (the mission list stays empty); a ZUIKI MasCon should work but is untested (we have none) | Type X4 Unreal Engine 4 train simulator (§6.2): the cabinet's I/O board library emulated, four screens composed on one monitor, triggers or a ZUIKI MasCon as the master controller, touchpad as the touch panel |
 | `love-live-school-idol-festival-after-school-activity-next-stage` | Love Live! School Idol Festival ~after school ACTIVITY~ Next Stage | nesica | works (headless tests: test menu and I/O tests, free play, guest play, NESiCA play with the payload's title server: registration, a credit of two songs saved, returning card) | the WinUSB I/O board (buttons, coins, NESiCA reader), the watchdog on COM2, free play in its settings block, the title server (LLServer port: RSA basicinfo with the game's key replaced, AES /game), NESYS card select 16-byte id (§6.2) |
 | `mario-and-sonic-at-tokyo-2020-olympic-games` | Mario & Sonic at the Tokyo 2020 Olympic Games | alls | user 100% (2026-11-08) | the first ALLS game with its own amdaemon (§6.3l): SystemProperty registry, keychip ioctls, IO4 board, LED board 15093 COM1, sysfile.dat DIP switches and free play, ALL.Net answers, Japan clock, amRtc sync patch, portrait 1080x1920 with the dump's bezel |
 | `house-of-the-dead-scarlet-dawn` | The House of the Dead: Scarlet Dawn | alls | user 100% (2026-11-08), 2 guns | UE 4.18 with its 2018 amdaemon (§6.3l, `WAL_ALLS_BOARD=hotd`): generated ICF (platform ACA1), gun sensor board COM1 (aim, triggers, reload off screen), graphics options in Engine.ini (render scale, FSR), gore restoration rebuilt as a patch pak (`WAL_HOTD_GORE`), 16:9 desktop stretched on 4:3 screens |

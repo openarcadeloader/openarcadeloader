@@ -8,6 +8,7 @@
 # controller (one lever: emergency brake, B8-B1, neutral, P1-P5) with a button under the
 # thumb, two horn pedals, the test panel, coins and a NESiCA
 # reader. Its I/O board library (dll\ArrowheadUSBIO.dll) is the payload's (densha.rs).
+# Options: free play, each screen's resolution, the screen layout, the lever's axis.
 #
 # NOTICE: do not enable NESiCA online (DisableNESYS=False in the game's DefaultGame.ini). There is
 # no Taito server and the loader emulates none for this game: the mission list stays empty.
