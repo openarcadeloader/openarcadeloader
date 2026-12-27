@@ -47,6 +47,9 @@ mod players;
 #[cfg(windows)]
 #[path = "win/process.rs"]
 mod process;
+#[cfg(windows)]
+#[path = "win/scaling.rs"]
+mod scaling;
 mod rundir;
 mod screens;
 mod script;
@@ -1243,6 +1246,9 @@ fn run(profile: &Profile, opts: &RunOptions, script: Option<script::Script>) -> 
     // the display not blanked by its idle timeout during the game
     #[cfg(windows)]
     let _awake = awake::Awake::new();
+    // the cabinet's 100% display scaling (restored when the run ends)
+    #[cfg(windows)]
+    let _scaling = profile.env.get("WAL_DISPLAY_SCALING").is_some_and(|v| v.trim() == "100").then(scaling::Scaling::full).flatten();
     let child = cmd.spawn().context("starting the game")?;
     let host = session::Host {
         stop: Box::new(|_| {

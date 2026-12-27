@@ -139,7 +139,7 @@ struct Resources {
     sampler: P,
     /// The copies (the source's picture, the target's own): description, texture, shader
     /// resource view.
-    copy: [Option<(Texture2DDesc, P, P)>; 2],
+    copy: [Option<(Texture2DDesc, P, P)>; MAX_PARTS],
     /// The pointer's colors: black, white (1x1 textures and their views).
     colors: [(P, P); 2],
 }
@@ -214,7 +214,7 @@ impl Resources {
             ps: std::ptr::null_mut(),
             blend: std::ptr::null_mut(),
             sampler: std::ptr::null_mut(),
-            copy: [None, None],
+            copy: [const { None }; MAX_PARTS],
             colors: [(std::ptr::null_mut(), std::ptr::null_mut()); 2],
         };
         let mut device1: P = std::ptr::null_mut();
@@ -307,6 +307,42 @@ impl Resources {
                 com!(context, 47, fn(P, P) -> (), tex, back);
             }
         }
+    }
+
+    /// A part of the back buffer (`part`: fractions) copied, to a texture of its size.
+    fn capture_part(&mut self, index: usize, context: P, back: P, desc: &Texture2DDesc, part: [f32; 4]) {
+        let (w, h) = (desc.width as f32, desc.height as f32);
+        let [x, y, pw, ph] = [part[0] * w, part[1] * h, part[2] * w, part[3] * h].map(|v| v.round() as u32);
+        let want = Texture2DDesc { width: pw, height: ph, mip_levels: 1, array_size: 1, sample_count: 1, sample_quality: 0, usage: 0, bind_flags: 8, cpu_access: 0, misc: 0, ..*desc };
+        if desc.sample_count > 1 || !self.texture(index, &want) {
+            return;
+        }
+        if let Some((_, tex, _)) = self.copy[index] {
+            // D3D11_BOX: left, top, front, right, bottom, back
+            let area: [u32; 6] = [x, y, 0, (x + pw).min(desc.width), (y + ph).min(desc.height), 1];
+            // CopySubresourceRegion
+            com!(context, 46, fn(P, u32, u32, u32, u32, P, u32, *const u32) -> (), tex, 0, 0, 0, 0, back, 0, area.as_ptr());
+        }
+    }
+
+    /// The copy `index` of this description, made when it is not.
+    fn texture(&mut self, index: usize, want: &Texture2DDesc) -> bool {
+        if self.copy[index].as_ref().is_some_and(|(d, _, _)| d == want) {
+            return true;
+        }
+        if let Some((_, tex, srv)) = self.copy[index].take() {
+            release(srv);
+            release(tex);
+        }
+        let (mut tex, mut srv): (P, P) = (std::ptr::null_mut(), std::ptr::null_mut());
+        if com!(self.device, 5, fn(*const Texture2DDesc, P, *mut P) -> HRESULT, want, std::ptr::null_mut(), &mut tex) < 0
+            || com!(self.device, 7, fn(P, P, *mut P) -> HRESULT, tex, std::ptr::null_mut(), &mut srv) < 0
+        {
+            release(tex);
+            return false;
+        }
+        self.copy[index] = Some((*want, tex, srv));
+        true
     }
 
     fn draw(&self, index: usize, clear: bool, context: P, back: P, (w, h): (f32, f32), rect: [f32; 4], pointer: Option<(f32, f32)>) {
@@ -419,6 +455,94 @@ fn presentation(swap: P) {
             r.draw(0, false, context, back, size, layout.rect, layout.pointer);
         } else {
             r.draw(0, false, context, back, size, layout.rect, layout.pointer);
+        }
+    }
+    release(context);
+    release(device);
+    release(back);
+}
+
+/// The most screens [`init_screens`] composes (and copies kept).
+const MAX_PARTS: usize = 8;
+
+/// A part of the game's own picture (`source`: left, top, width, height, fractions of its back
+/// buffer) shown at a place of the window (`place`, fractions of its client area).
+#[derive(Clone, Copy)]
+pub struct Screen {
+    pub source: [f32; 4],
+    pub place: [f32; 4],
+}
+
+static SCREENS: OnceLock<(Vec<Screen>, fn() -> Option<(f32, f32)>)> = OnceLock::new();
+
+/// The screens of a multi-monitor picture rearranged on the window each frame (black around),
+/// a pointer at `pointer()` (fractions of the window) over them: a cabinet's several monitors
+/// drawn by the game as one picture (Densha de GO!!). The window is at the desktop's corner, its
+/// back buffer unscaled, and may be larger than the monitor: places and pointer are fractions of
+/// the part seen.
+pub fn init_screens(screens: Vec<Screen>, pointer: fn() -> Option<(f32, f32)>) {
+    if screens.len() <= MAX_PARTS && SCREENS.set((screens, pointer)).is_ok() {
+        crate::border_d3d11::register(compose_screens);
+    }
+}
+
+/// The window shown only on its monitor (`w` x `h`): larger than it, the window hung over onto
+/// the next one. Its size, and so the game's picture, unchanged.
+fn clip(window: usize, w: i32, h: i32) {
+    static CLIPPED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    if CLIPPED.swap(window, std::sync::atomic::Ordering::Relaxed) != window {
+        // from a thread of its own: the window's thread may be waiting for this present
+        std::thread::spawn(move || unsafe {
+            use windows_sys::Win32::Graphics::Gdi::{CreateRectRgn, SetWindowRgn};
+            // the region the window's from here on
+            SetWindowRgn(window as _, CreateRectRgn(0, 0, w, h), 1);
+        });
+    }
+}
+
+fn compose_screens(swap: P) {
+    let Some((screens, pointer)) = SCREENS.get() else { return };
+    let mut sd: SwapChainDesc = unsafe { std::mem::zeroed() };
+    // IDXGISwapChain::GetDesc
+    if com!(swap, 12, fn(*mut SwapChainDesc) -> HRESULT, &mut sd) < 0 {
+        return;
+    }
+    let mut back: P = std::ptr::null_mut();
+    if com!(swap, 9, fn(u32, *const GUID, *mut P) -> HRESULT, 0, &IID_TEXTURE2D, &mut back) < 0 || back.is_null() {
+        return;
+    }
+    let mut desc = Texture2DDesc::default();
+    com!(back, 10, fn(*mut Texture2DDesc) -> (), &mut desc);
+    let mut device: P = std::ptr::null_mut();
+    com!(back, 3, fn(*mut P) -> (), &mut device);
+    let mut context: P = std::ptr::null_mut();
+    com!(device, 40, fn(*mut P) -> (), &mut context);
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        log!("screens: picture {}x{}", desc.width, desc.height);
+    });
+    let mut guard = RESOURCES.lock().unwrap();
+    if guard.as_ref().is_none_or(|r| r.device != device) {
+        *guard = None;
+        *guard = Resources::new(device, context);
+    }
+    if let Some(r) = guard.as_mut() {
+        // every part copied before the first one is drawn over the picture
+        for (i, screen) in screens.iter().enumerate() {
+            r.capture_part(i, context, back, &desc, screen.source);
+        }
+        // the whole back buffer black, the screens at their places
+        let size = (desc.width as f32, desc.height as f32);
+        let screen_size = |metric| unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetSystemMetrics(metric) } as f32;
+        // SM_CXSCREEN, SM_CYSCREEN
+        let seen = ((screen_size(0) / size.0).min(1.0), (screen_size(1) / size.1).min(1.0));
+        clip(sd.window as usize, screen_size(0) as i32, screen_size(1) as i32);
+        let at = pointer();
+        for (i, screen) in screens.iter().enumerate() {
+            let [x, y, w, h] = screen.place;
+            let dot = at.filter(|&(u, v)| u >= x && u < x + w && v >= y && v < y + h).map(|(u, v)| ((u - x) / w, (v - y) / h));
+            let rect = [x * seen.0, y * seen.1, w * seen.0, h * seen.1];
+            r.draw(i, i == 0, context, back, size, rect, dot);
         }
     }
     release(context);

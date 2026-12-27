@@ -102,7 +102,11 @@ pub fn drive(s: Session, host: &Host, mut child: Child) -> Result<ExitStatus> {
             }
         }
         if let Some(t) = &touches {
-            let points = t.get();
+            // a pad's touchpad, else the touch surface
+            let mut points = hub.pad_touches();
+            if points.is_empty() {
+                points = t.get();
+            }
             if points != last_touches {
                 server.broadcast_touch(&points);
                 last_touches = points;

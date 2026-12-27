@@ -124,6 +124,7 @@
 - {game: dengeki-bunko-fighting-climax, exe: RingGame.exe, size: 5682688, md5: 6df0a9b995a47ce06ea3bec373b3f541}
 - {game: dengeki-bunko-fighting-climax-apm3, exe: DengekiFCI_APM3.exe, size: 12639232, md5: d0297f7273e71c331a5f1382ab26f87d}
 - {game: dengeki-bunko-fighting-climax-ignition, exe: RingGame.exe.orig, size: 5946368, md5: ed7a208ca82c2860985c8f6312fd4723}
+- {game: densha-de-go, exe: TG4AC/Binaries/Win64/TG4AC-Win64-Shipping.exe, size: 50347520, md5: 0aebbd78b02ebae42f84a4a18dfdd1bc}
 - {game: dhriders, exe: a.elf, size: 10929942, md5: 647db4027fdd6b50586d1fe6cbae5c95}
 - {game: dino-invasion, exe: DinoInvasion.exe, size: 20912640, md5: 8e4b2767574823d7a1e6d78da893e392}
 - {game: dino-king-battle, exe: Game.exe, size: 749568, md5: 8ddcc4300c37c844a3bfe5e782348c5a}
