@@ -478,6 +478,7 @@ public static partial class MonsterEyeRebuild
         line("credits_deco2", 481, 19);
         c["sharedassets131.assets:147"] = creditBands;
         TutorialSprites(c);
+        HurtSprites(c);
         return c;
     }
 
@@ -649,7 +650,7 @@ public static partial class MonsterEyeRebuild
         // ---- sharedassets129:58, 59: the mashing gauge, the seconds ----
         var hud = c["sharedassets129.assets:58"];
         hud.AddRange(Digits("QTE_time_", 67, 58, white, Rgb(215, 225, 255), Rgb(70, 100, 230, 200), 4, 1.2f));
-        hud.Add(S("QTE_time_sign", 18, 17, (g, w, h) => { using (var b = new SolidBrush(Rgb(240, 245, 255))) g.FillRectangle(b, 4, 4, 10, 10); }));
+        hud.Add(S("QTE_time_sign", 18, 17, (g, w, h) => { using (var b = new SolidBrush(Rgb(240, 245, 255))) g.FillRectangle(b, 0, 0, w, h); }));
         hud.Add(S("QTE_NewPress_Bar", 356, 356, (g, w, h) => Annulus(g, 178, 178, 176, 101, white, Rgb(225, 225, 225))));
         hud.Add(S("QTE_NewPress_Bar_Bottom", 381, 381, (g, w, h) =>
         {
@@ -1174,6 +1175,8 @@ public static partial class MonsterEyeRebuild
         var items = new List<HudSprite> { S("Lost", 4, 4, (g, w, h) => { }) };
         var weak = new Dictionary<string, int[]>();
         var names = new List<List<string>>();
+        var lit = rows;
+        rows = rows.Where(c => !HurtAtlases.Values.Any(ids => ids.Contains(fileName + ":" + c[1]))).ToList();
         foreach (string[] c in rows)
         {
             if (c[3] != "hud")
@@ -1207,6 +1210,8 @@ public static partial class MonsterEyeRebuild
         }
         List<int[]> at;
         const int width = 2048;
+        foreach (var hurt in HurtAtlases)
+            HurtAtlas(file, fileName, lit, catalogue, hurt.Key, hurt.Value, shared0, script);
         int height = Pack(items.Select(s => new[] { s.W, s.H }).ToList(), width, out at);
         if (height > 4096)
             throw new InvalidDataException(fileName + ": the HUD sprites need more than a 2048x4096 texture");
@@ -1241,21 +1246,77 @@ public static partial class MonsterEyeRebuild
                 own = int.MaxValue - 1000 - k;
                 file.Objects.Add(new SerializedFile.Obj { PathId = own, TypeId = MaterialClass, ClassId = MaterialClass, Data = UiMaterial("HUD " + label + " " + c[1], shared0, texture, queue) });
             }
-            // UIAtlas: MonoBehaviour (game object, enabled, script, name), material, sprites
-            // (name, outer and inner rects in pixels from the top left, rotated, paddings),
-            // coordinates (pixels), pixel size, no replacement
-            var w = new Writer().Int(0).Int((int)(int.MaxValue - 102 - 2 * k)).Bool(true).Align().Int(shared0).Int(script).Str("")
-                .Int(0).Int((int)own).Int(names[k].Count);
-            foreach (string name in names[k])
-            {
-                int[] r = rects[name];
-                w.Str(name);
-                for (int twice = 0; twice < 2; twice++)
-                    w.Float(r[0]).Float(r[1]).Float(r[2]).Float(r[3]);
-                w.Bool(false).Align().Float(0).Float(0).Float(0).Float(0);
-            }
-            w.Int(0).Float(1).Int(0).Int(0);
-            Prefab(file, id, c[4], int.MaxValue - 102 - 2 * k, w.Bytes());
+            Prefab(file, id, c[4], int.MaxValue - 102 - 2 * k, AtlasData(int.MaxValue - 102 - 2 * k, shared0, script, own, names[k], rects));
+        }
+    }
+
+    /// UIAtlas: MonoBehaviour (game object, enabled, script, name), material, sprites (name, outer
+    /// and inner rects in pixels from the top left, rotated, paddings), coordinates (pixels), pixel
+    /// size, no replacement.
+    static byte[] AtlasData(long go, int shared0, int script, long material, List<string> names, Dictionary<string, int[]> rects)
+    {
+        var w = new Writer().Int(0).Int((int)go).Bool(true).Align().Int(shared0).Int(script).Str("")
+            .Int(0).Int((int)material).Int(names.Count);
+        foreach (string name in names)
+        {
+            int[] r = rects[name];
+            w.Str(name);
+            for (int twice = 0; twice < 2; twice++)
+                w.Float(r[0]).Float(r[1]).Float(r[2]).Float(r[3]);
+            w.Bool(false).Align().Float(0).Float(0).Float(0).Float(0);
+        }
+        return w.Int(0).Float(1).Int(0).Int(0).Bytes();
+    }
+
+    /// The hurt pictures' atlases, on textures and materials of their own: the pictures, then their
+    /// light, added to the screen (its shader is lost-objects.tsv's row 100010).
+    static readonly Dictionary<int, string[]> HurtAtlases = new Dictionary<int, string[]>
+    {
+        { 0, new[] { "sharedassets130.assets:130", "sharedassets130.assets:131" } },
+        { 2, new[] { "sharedassets130.assets:132", "sharedassets130.assets:133" } },
+        { 1, new[] { "sharedassets130.assets:134" } },
+    };
+
+    /// An object written by Atlases() besides the atlases themselves.
+    static bool AtlasObject(long id)
+    {
+        long n = int.MaxValue - id;
+        return n >= 100 && n < 200 || n >= 300 && n < 400 || n >= 1000 && n < 1100;
+    }
+
+    static void HurtAtlas(SerializedFile file, string fileName, List<string[]> all, Dictionary<string, List<HudSprite>> catalogue, int group, string[] ids, int shared0, int script)
+    {
+        var rows = all.Where(c => ids.Contains(fileName + ":" + c[1])).ToList();
+        if (rows.Count == 0) return;
+        var items = new List<HudSprite> { S("Lost", 4, 4, (g, w, h) => { }) };
+        foreach (var c in rows) items.AddRange(catalogue[fileName + ":" + c[1]]);
+        List<int[]> at;
+        const int width = 2048;
+        int height = Pack(items.Select(s => new[] { s.W, s.H }).ToList(), width, out at);
+        if (height > 4096)
+            throw new InvalidDataException(fileName + ": the hurt sprites need more than a 2048x4096 texture");
+        var pixels = new byte[width * height * 4];
+        var rects = new Dictionary<string, int[]>();
+        for (int i = 0; i < items.Count; i++)
+        {
+            var s = items[i];
+            byte[] px = s.Rgba ?? Paint(s);
+            for (int y = 0; y < s.H; y++)
+                Buffer.BlockCopy(px, y * s.W * 4, pixels, ((at[i][1] + y) * width + at[i][0]) * 4, s.W * 4);
+            rects.Add(s.Name, new[] { at[i][0], at[i][1], s.W, s.H });
+        }
+        long texture = int.MaxValue - 300 - 2 * group, material = texture - 1;
+        file.Objects.Add(new SerializedFile.Obj { PathId = texture, TypeId = TextureClass, ClassId = TextureClass, Data = Texture("Hurt " + group, width, height, pixels) });
+        file.Objects.Add(new SerializedFile.Obj { PathId = material, TypeId = MaterialClass, ClassId = MaterialClass, Data = group != 1
+            ? UiMaterial("Hurt " + group, shared0, texture)
+            : new Writer().Str("Hurt " + group).Int(0).Int(100010).Int(0).Int(3001).Int(1).Str("_MainTex").Int(0).Int((int)texture).Float(1).Float(1).Float(0).Float(0)
+                .Int(0).Int(1).Str("_TintColor").Float(0.5f).Float(0.5f).Float(0.5f).Float(0.5f).Bytes() });
+        foreach (var c in rows)
+        {
+            long go = int.MaxValue - 310 - 2 * file.Objects.Count(o => o.PathId > int.MaxValue - 400 && o.PathId <= int.MaxValue - 310 && o.ClassId == GameObjectClass);
+            var names = new List<string> { "Lost" };
+            names.AddRange(catalogue[fileName + ":" + c[1]].Select(s => s.Name));
+            Prefab(file, long.Parse(c[1]), c[4], go, AtlasData(go, shared0, script, material, names, rects));
         }
     }
 

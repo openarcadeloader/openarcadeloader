@@ -173,6 +173,8 @@ static CREATE_WINDOW: AtomicUsize = AtomicUsize::new(0);
 static SET_WINDOW_POS: AtomicUsize = AtomicUsize::new(0);
 /// The launcher's status window.
 static STATUS_WINDOW: AtomicUsize = AtomicUsize::new(0);
+/// The game's window while the test menu hides it.
+static HIDDEN_GAME: AtomicUsize = AtomicUsize::new(0);
 
 /// The launcher's top-level window: a small topmost status overlay (network icon), moved about
 /// 30 times a second, full screen in test mode (0x62ee0: the test menu, the game window
@@ -182,6 +184,12 @@ static STATUS_WINDOW: AtomicUsize = AtomicUsize::new(0);
 /// screen (test menu), it is activated, and so is the game window it puts back. Its first
 /// show stays as it is: hidden or shown without activation, its test menu pages were never
 /// built (a crash in test mode, 0x48210).
+///
+/// The game window it shrinks (256x60, at the bottom) under the test menu is hidden instead,
+/// until the menu closes: still the active one, gamescope showed it alone, scaled to the whole
+/// screen (a black screen with a bright edge), and window managers kept it above the menu. Its
+/// size stays: the engine shows its window again when it is resized. (Time Crisis 5's game hides
+/// its window itself.)
 unsafe extern "system" fn create_window(
     ex: u32, class: *const u16, title: *const u16, style: u32, x: i32, y: i32, w: i32, h: i32, parent: usize, menu: usize, inst: usize, param: usize,
 ) -> usize {
@@ -200,27 +208,54 @@ unsafe extern "system" fn create_window(
 
 unsafe extern "system" fn set_window_pos(hwnd: usize, after: isize, x: i32, y: i32, w: i32, h: i32, flags: u32) -> i32 {
     const SWP_NOACTIVATE: u32 = 0x10;
+    const SWP_SHOWWINDOW: u32 = 0x40;
+    const SWP_HIDEWINDOW: u32 = 0x80;
+    const SWP_NOSIZE: u32 = 0x1;
+    const SWP_NOMOVE: u32 = 0x2;
+    const HWND_TOP: isize = 0;
+    const HWND_BOTTOM: isize = 1;
+    unsafe extern "system" {
+        fn IsWindowVisible(hwnd: usize) -> i32;
+        fn SetForegroundWindow(hwnd: usize) -> i32;
+    }
     let orig: unsafe extern "system" fn(usize, isize, i32, i32, i32, i32, u32) -> i32 = unsafe { std::mem::transmute(SET_WINDOW_POS.load(Ordering::Relaxed)) };
-    let small = hwnd != 0 && hwnd == STATUS_WINDOW.load(Ordering::Relaxed) && h < 800;
-    if small {
+    let status = hwnd != 0 && hwnd == STATUS_WINDOW.load(Ordering::Relaxed);
+    if status && h < 800 {
         // off the screen, not activated
-        return unsafe { orig(hwnd, after, -4096, -4096, w, h, flags | SWP_NOACTIVATE) };
+        let r = unsafe { orig(hwnd, after, -4096, -4096, w, h, flags | SWP_NOACTIVATE) };
+        // small again: the test menu is closed
+        let game = HIDDEN_GAME.swap(0, Ordering::Relaxed);
+        if game != 0 {
+            log!("launcher: test menu closed, the game's window is shown");
+            unsafe {
+                orig(game, HWND_TOP, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW);
+                SetForegroundWindow(game);
+            }
+        }
+        return r;
+    }
+    if !status && hwnd != 0 && after == HWND_BOTTOM && h < 800 {
+        if unsafe { IsWindowVisible(hwnd) } != 0 {
+            log!("launcher: test menu, the game's window is hidden");
+            HIDDEN_GAME.store(hwnd, Ordering::Relaxed);
+            return unsafe { orig(hwnd, after, 0, 0, 0, 0, SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE | SWP_HIDEWINDOW) };
+        }
+        if hwnd == HIDDEN_GAME.load(Ordering::Relaxed) {
+            return 1;
+        }
     }
     let r = unsafe { orig(hwnd, after, x, y, w, h, flags) };
     // A window the launcher puts full screen on top (its test menu, or the game back after
     // it): the window manager kept the active game above it until it is activated.
     const HWND_TOPMOST: isize = -1;
     if after == HWND_TOPMOST && h >= 800 && flags & SWP_NOACTIVATE == 0 {
-        unsafe extern "system" {
-            fn SetForegroundWindow(hwnd: usize) -> i32;
-        }
         unsafe { SetForegroundWindow(hwnd) };
     }
     r
 }
 
 /// Hooks the window calls of the launcher at `base` for its status window (see
-/// [`create_window`]); Time Crisis 5's launcher has the same one.
+/// [`create_window`]); Time Crisis 5's and Star Wars Battle Pod's launchers have the same one.
 pub(crate) fn status_window(base: usize) {
     for (name, f, slot) in [
         ("CreateWindowExW", create_window as *const () as usize, &CREATE_WINDOW),
@@ -243,6 +278,8 @@ pub(crate) fn attach(exe: &str, base: usize) {
         crate::jvs::init(&libs);
         crate::bpreader::init("COM4", &libs);
         status_window(base);
+        // the test menu is this process' window: its switches come from the board only
+        wal_payload_common::input_filter::init(base, |_| false);
         crate::projector::init("COM1", &libs);
         // [0x341084] = operator language 1..8 -> "-Language=JPN..THA", else English
         patches::language(base, 0x2c28e, b"\x8b\x05\xf0\x4d\x31\x00");

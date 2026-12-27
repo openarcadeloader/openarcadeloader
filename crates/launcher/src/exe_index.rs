@@ -140,6 +140,51 @@ pub fn check_target(root: &Path, game: &str, target: &Path) -> Result<Option<Che
     Ok(entries.into_iter().find(|e| e.game == slug).map(|e| check_entry(root, game, e)))
 }
 
+/// The dump root above `dir` when `dir` is a folder inside the dump (`WindowsNoEditor` given for
+/// the folder holding it): `exe`, an executable of `game` in `dir`, is at the end of a known
+/// version's path (size and MD5 checked) that starts above `dir`. The root and the executable's
+/// path in it; `None` when `dir` is the root, or the executable is not a known one.
+pub fn root_above(index: &[Entry], game: &str, dir: &Path, exe: &Path) -> Option<(PathBuf, PathBuf)> {
+    let names = |p: &Path| -> Vec<String> { p.components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect() };
+    let file = dir.join(exe);
+    let (full, depth) = (names(&file), names(exe).len());
+    // the known paths the file's ends with: `dir` is the root of one of the executable's length
+    let candidates: Vec<(&Entry, usize)> = index
+        .iter()
+        .filter(|e| e.game.eq_ignore_ascii_case(game))
+        .filter_map(|e| {
+            let known: Vec<String> = e.exe.split('/').map(str::to_lowercase).collect();
+            (known.len() >= depth && full.ends_with(&known)).then_some((e, known.len()))
+        })
+        .collect();
+    if !candidates.iter().any(|(_, n)| *n > depth) {
+        return None;
+    }
+    let size = std::fs::metadata(&file).ok()?.len();
+    if !candidates.iter().any(|(e, n)| *n > depth && e.size == size) {
+        return None;
+    }
+    let (md5, _) = File::open(&file).map(BufReader::new).and_then(md5_of).ok()?;
+    let n = candidates.iter().filter(|(e, _)| e.md5 == md5).map(|(_, n)| *n).min()?;
+    if n == depth {
+        return None;
+    }
+    let root = file.ancestors().nth(n)?.to_path_buf();
+    let exe = file.strip_prefix(&root).ok()?.to_path_buf();
+    Some((root, exe))
+}
+
+/// [`root_above`] for a folder without an executable named: the known ones looked for in it.
+pub fn find_root_above(index: &[Entry], game: &str, dir: &Path) -> Option<(PathBuf, PathBuf)> {
+    index.iter().filter(|e| e.game.eq_ignore_ascii_case(game)).find_map(|e| {
+        let parts: Vec<&str> = e.exe.split('/').collect();
+        (1..parts.len()).find_map(|skip| {
+            let exe: PathBuf = parts[skip..].iter().collect();
+            dir.join(&exe).is_file().then(|| root_above(index, game, dir, &exe)).flatten()
+        })
+    })
+}
+
 /// MD5 and size of a stream.
 fn md5_of(mut r: impl Read) -> std::io::Result<(String, u64)> {
     let mut h = Md5::new();
@@ -438,6 +483,32 @@ pub fn identify(dir: &Path, index: &[Entry]) -> Vec<Found> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn root_above_a_folder_of_the_dump() {
+        let base = std::env::temp_dir().join(format!("wal-root-above-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let inner = base.join("WindowsNoEditor");
+        std::fs::create_dir_all(inner.join("Game/Win64")).unwrap();
+        std::fs::write(inner.join("Game/Win64/Game.exe"), "exe").unwrap();
+        let (md5, size) = md5_of(&b"exe"[..]).unwrap();
+        let e = |exe: &str, md5: &str| Entry { game: "g".into(), exe: exe.into(), size, md5: md5.into(), marker: None, marker_size: None };
+        let index = [e("WindowsNoEditor/Game/Win64/Game.exe", &md5)];
+        let short = Path::new("Game/Win64/Game.exe");
+        let full = Path::new("WindowsNoEditor").join(short);
+        let want = Some((base.clone(), full.clone()));
+        assert_eq!(root_above(&index, "g", &inner, short), want);
+        assert_eq!(find_root_above(&index, "g", &inner), want);
+        assert_eq!(root_above(&index, "g", &inner.join("Game/Win64"), Path::new("Game.exe")), want);
+        // the right root, another game, another version, a version whose root it is
+        assert_eq!(root_above(&index, "g", &base, &full), None);
+        assert_eq!(find_root_above(&index, "g", &base), None);
+        assert_eq!(root_above(&index, "h", &inner, short), None);
+        assert_eq!(root_above(&[e("WindowsNoEditor/Game/Win64/Game.exe", "x")], "g", &inner, short), None);
+        let both = [index[0].clone(), e("Game/Win64/Game.exe", &md5)];
+        assert_eq!(root_above(&both, "g", &inner, short), None);
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn markers() {

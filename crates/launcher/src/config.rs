@@ -18,6 +18,9 @@ pub const CROSSHAIR_ENV: &str = "WAL_CROSSHAIR";
 /// The game's sound level in percent (every game: the payload's audio session volume); the
 /// GUI's Common options change it.
 pub const VOLUME_ENV: &str = "WAL_VOLUME";
+/// The common vsync option (payload-common's `vsync.rs`, the Linux loader's `VSYNC`), native
+/// Windows only.
+pub const VSYNC_ENV: &str = "WAL_VSYNC";
 /// The payload's pixel shader chain (`payload-common` shader.rs): the scaling, then the shader
 /// (two GUI options; `WAL_SHADER` also takes a chain of any passes or .hlsl files).
 pub const SCALING_ENV: &str = "WAL_SCALING";
@@ -153,6 +156,8 @@ pub struct Profile {
     pub native_map: BTreeMap<String, String>,
     pub controls: BTreeMap<String, String>,
     pub squashfs_saves: PathBuf,
+    /// The user's bezel folder ([`crate::bezels`]), empty: none.
+    pub bezels_dir: PathBuf,
     pub port: u16,
     pub input: InputConfig,
     /// The Linux loader's games (system `linuxloader`, [`crate::linuxloader`]).
@@ -527,7 +532,7 @@ impl Profile {
     /// `extra`: more layers merged last (`--profile`, e.g. a frontend's per-game options).
     pub fn load(arg: &str, root: Option<&Path>, extra: &[PathBuf]) -> Result<Profile> {
         let root = profiles_root(root)?;
-        let Some(dump) = Dump::find(arg)? else {
+        let Some(mut dump) = Dump::find(arg)? else {
             return Profile::load_id(arg.trim_end_matches(".yaml"), &root, extra);
         };
         let mut profile = Profile::load_id(&dump.id, &root, extra)?;
@@ -537,6 +542,14 @@ impl Profile {
         if dump.linux != linux {
             let ext = dump_ext(&profile.system);
             bail!("{}: a game of system {}: its dump file is {}.{ext}", profile.id, profile.system, dump.id);
+        }
+        // the dump file written in a folder of the dump, not at its root: the payload and the
+        // profile's files went to the wrong folders (Street Fighter V's WindowsNoEditor: its I/O
+        // library not replaced, no input)
+        let index = crate::exe_index::load(&root).unwrap_or_default();
+        if let Some((above, exe)) = crate::exe_index::root_above(&index, &dump.id, &dump.root, &dump.exe) {
+            eprintln!("launcher: the dump's root is {}, not {}", above.display(), dump.root.display());
+            (dump.root, dump.exe) = (above, exe);
         }
         let exe = dump.root.join(&dump.exe);
         // Wine's Z: drive is the Linux root; on Windows the path itself
@@ -691,6 +704,15 @@ impl Profile {
                 max: Some(100),
                 ..option(VOLUME_ENV, "Volume", "The game's sound level in percent (all its sounds, music and videos).")
             });
+        }
+        // (Wine: DXVK and the driver do it)
+        if cfg!(windows) && !declared(VSYNC_ENV) {
+            common.push(option(
+                VSYNC_ENV,
+                "VSync",
+                "Each frame shown on a refresh of the screen: no tearing, a little more input lag. Off: \
+                 as the game asks.",
+            ));
         }
         if !declared(SCALING_ENV) {
             common.push(GameOption {

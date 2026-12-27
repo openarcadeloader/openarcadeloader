@@ -95,6 +95,8 @@ impl<'a> Hub<'a> {
         // the left stick on the d-pad's directions when it drives nothing else
         let mut gamepad = config.input.gamepad.clone();
         gamepad.extend(mapping::stick_dpad(&gamepad, |t| config.uses(t)));
+        // and the d-pad on the steering (encoders without a stick)
+        gamepad.extend(mapping::dpad_steering(&gamepad, |t| config.uses(t)));
         // the machine's button layout (modern, classic, custom) over the tables' reference one
         let layouts = if config.input.pad_layout {
             pad_layout::load(&config.root).unwrap_or_else(|e| {

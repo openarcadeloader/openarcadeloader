@@ -3983,6 +3983,7 @@ dependencies = [
  "libm",
  "md-5",
  "msi",
+ "png 0.18.1",
  "rfd",
  "rustls",
  "sdl3",

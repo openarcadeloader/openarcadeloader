@@ -6,12 +6,15 @@
 #   loader in linuxloader/)
 # - open-arcade-loader-win64.zip: Windows 10/11 x64 (arcade-loader.exe, payloads/,
 #   systemprofiles/, tools/windows/launcher.yaml and README.txt, squashoverlay's mount.exe from
-#   github.com/aderumier/mount_squashfs_overlay for the .squashfs images, the Linux loader's
+#   github.com/aderumier/mount_squashfs_overlay_rust for the .squashfs images, the Linux loader's
 #   Windows build in linuxloader/)
 # - open-arcade-loader-win64-full.zip: the same with runtimes/ filled (`arcade-loader
 #   windows-runtimes`: every DirectX / Visual C++ / XACT / XInput / LAV Filters / OpenAL /
 #   DirectPlay / .NET 1.1 / DXVK runtime the Windows launcher downloads, both architectures): no
 #   download at the first start, for offline PCs
+# - open-arcade-loader-linux-full.tar.zst: Linux desktops: the loader, GE-Proton and the three Wine
+#   prefixes with their verbs installed (tools/linux/package-prefixes.sh), no download at the
+#   first start; SDL3 in lib/. Built when the runner or the verbs change, cached
 # The Linux loader is the latest release of github.com/openarcadeloader/linuxloader (its
 # linuxloader-linux.tar.gz and linuxloader-win32.zip; linuxloader/VERSION: its tag).
 # - a pushed tag: published as the GitHub release of that tag (<version> = the tag)
@@ -19,7 +22,7 @@
 #   release (<version> = the branch and the commit's short hash)
 # - a push to master changing the dependencies (Cargo.lock, a Cargo.toml, this workflow), and
 #   every Monday (the caches unused for a week are dropped): the build only, to save the
-#   dependencies' cache (and the Windows runtimes' cache, when it has none). GitHub
+#   dependencies' cache (and the Windows runtimes' and the Linux prefixes' caches, when it has none). GitHub
 #   gives a tag's run the caches of its own tag and of the default branch only: the tags' runs
 #   restore master's cache and save none (each tag's own was never read again).
 name: release
@@ -77,6 +80,7 @@ jobs:
           # mingw: the Windows payloads; mono: TMNT's input bridge (mcs -sdk:2); cmake and the
           # libraries' headers: SDL3 (its build fails on any missing one: SDL's README-linux list)
           sudo apt-get install -y --no-install-recommends gcc-mingw-w64 g++-mingw-w64 zip mono-mcs mono-devel cmake pkg-config \
+            xvfb xauth patchelf zstd \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev \
             libxkbcommon-dev libdrm-dev libgbm-dev libgl-dev libegl-dev libgles-dev libdbus-1-dev libibus-1.0-dev \
             libudev-dev libwayland-dev wayland-protocols libdecor-0-dev libasound2-dev libpulse-dev \
@@ -98,20 +102,17 @@ jobs:
       - uses: actions/checkout@v5
         if: env.PACKAGE == 'true'
         with:
-          repository: aderumier/mount_squashfs_overlay
+          repository: aderumier/mount_squashfs_overlay_rust
           path: squashoverlay
-
-      - uses: actions/setup-go@v5
-        if: env.PACKAGE == 'true'
-        with:
-          go-version-file: squashoverlay/go.mod
-          cache: false
 
       - name: Build mount.exe
         if: env.PACKAGE == 'true'
-        working-directory: squashoverlay
-        # the Makefile's build (vendor/ patched and committed, the Windows resources too)
-        run: CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -mod=vendor -tags "xz zstd" -ldflags="-s -w" -trimpath -o mount.exe .
+        # out of the loader's folder: cargo would take it for a member of its workspace
+        run: |
+          mv squashoverlay "$RUNNER_TEMP/squashoverlay"
+          cd "$RUNNER_TEMP/squashoverlay"
+          cargo build --release --locked --target x86_64-pc-windows-gnu
+          cp target/x86_64-pc-windows-gnu/release/mount.exe .
 
       # the Linux loader: its latest release's builds (Batocera/Linux, Windows)
       - name: Linux loader
@@ -184,6 +185,34 @@ jobs:
           path: runtimes-cache
           key: windows-runtimes-v2
 
+      # the full Linux package's GE-Proton and prefixes, cached (actions/cache's zstd stores their
+      # common files once). Saved by the branches' runs (master's: the cache a tag's run can read)
+      - name: Linux prefixes' key
+        id: prefixes-key
+        run: echo "key=linux-prefixes-v1-$(tools/linux/package-prefixes.sh --key)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore the Linux prefixes
+        id: prefixes
+        uses: actions/cache/restore@v4
+        with:
+          path: linux-full-cache
+          key: ${{ steps.prefixes-key.outputs.key }}
+
+      - name: Linux prefixes
+        if: steps.prefixes.outputs.cache-hit != 'true'
+        # (an installer's dialog nobody answers: a failure, not a stuck run)
+        timeout-minutes: 30
+        run: |
+          sdl=$(find target/release/build -name libSDL3.so.0 -printf '%T@ %h\n' | sort -n | tail -1 | cut -d' ' -f2)
+          LD_LIBRARY_PATH="$sdl" xvfb-run -a tools/linux/package-prefixes.sh linux-full-cache
+
+      - name: Save the Linux prefixes
+        if: steps.prefixes.outputs.cache-hit != 'true' && github.ref_type == 'branch'
+        uses: actions/cache/save@v4
+        with:
+          path: linux-full-cache
+          key: ${{ steps.prefixes-key.outputs.key }}
+
       - name: Package
         if: env.PACKAGE == 'true'
         run: |
@@ -204,7 +233,7 @@ jobs:
           # Windows 10/11 x64
           win=staging-windows/openarcadeloader
           mkdir -p "$win/linuxloader"
-          cp dist/arcade-loader.exe squashoverlay/mount.exe tools/windows/launcher.yaml tools/windows/README.txt "$win/"
+          cp dist/arcade-loader.exe "$RUNNER_TEMP/squashoverlay/mount.exe" tools/windows/launcher.yaml tools/windows/README.txt "$win/"
           cp -r dist/payloads "$win/payloads"
           cp -r systemprofiles "$win/systemprofiles"
           # with the Unity games' launchers (mcoc/, nerf/, sb3/): linuxloader.exe runs these on the
@@ -222,6 +251,44 @@ jobs:
           (cd staging-windows && zip -qr ../open-arcade-loader-win64-full.zip openarcadeloader)
           sha256sum open-arcade-loader-win64-full.zip > open-arcade-loader-win64-full.zip.sha256
 
+      - name: Full Linux package
+        if: env.PACKAGE == 'true'
+        run: |
+          mkdir staging-full
+          cp -r staging-linux/openarcadeloader staging-full/
+          full=staging-full/openarcadeloader
+          rm "$full/arcade-loader-gui"
+          cp tools/linux/launcher.yaml tools/linux/README.txt "$full/"
+          mv linux-full-cache/wine-runners linux-full-cache/wine-prefix "$full/"
+          # SDL3 (not in every distribution): the one built from source, next to the launcher
+          sdl=$(find target/release/build -name libSDL3.so.0 -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2)
+          mkdir "$full/lib"
+          cp -L "$sdl" "$full/lib/libSDL3.so.0"
+          patchelf --set-rpath '$ORIGIN/lib' "$full/arcade-loader"
+          tools/linux/pack-full.sh "$full" open-arcade-loader-linux-full.tar.zst
+          rm -rf staging-full
+          # a release's file: less than 2 GiB
+          [ "$(stat -c %s open-arcade-loader-linux-full.tar.zst)" -lt 2147483648 ]
+          sha256sum open-arcade-loader-linux-full.tar.zst > open-arcade-loader-linux-full.tar.zst.sha256
+
+      # as a user: unpacked elsewhere, each prefix made from its base, nothing to install
+      - name: Check the full Linux package
+        if: env.PACKAGE == 'true'
+        run: |
+          mkdir "$RUNNER_TEMP/full"
+          tar xf open-arcade-loader-linux-full.tar.zst -C "$RUNNER_TEMP/full"
+          cd "$RUNNER_TEMP/full/openarcadeloader"
+          export XDG_CACHE_HOME="$RUNNER_TEMP/empty-cache"
+          for game in puzzle-bobble redline-rampage veggie-blast; do
+            timeout 300 xvfb-run -a ./arcade-loader prepare "$game" > prepare.log 2>&1 || { cat prepare.log; exit 1; }
+            cat prepare.log
+            grep -q 'unpacking prefix .*\.base' prepare.log
+            if grep -E 'applying|missing|creating prefix' prepare.log; then exit 1; fi
+          done
+          [ ! -e "$XDG_CACHE_HOME/winetricks" ]
+          rm -rf "$RUNNER_TEMP/full"
+
+      # (the full Linux package: in the releases only)
       - name: Artifact
         if: env.PACKAGE == 'true' && github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
@@ -252,4 +319,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" open-arcade-loader.tar.gz open-arcade-loader.tar.gz.sha256 \
             open-arcade-loader-win64.zip open-arcade-loader-win64.zip.sha256 \
             open-arcade-loader-win64-full.zip open-arcade-loader-win64-full.zip.sha256 \
+            open-arcade-loader-linux-full.tar.zst open-arcade-loader-linux-full.tar.zst.sha256 \
             --title "$GITHUB_REF_NAME" --notes-file release-notes.md --generate-notes

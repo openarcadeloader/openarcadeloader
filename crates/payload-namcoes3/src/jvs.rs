@@ -249,6 +249,8 @@ struct Board {
     coin_held: bool,
     test_on: bool,
     test_held: bool,
+    /// When the test switch was last seen on (Lost Land Adventure's operator panel).
+    test_seen: Option<std::time::Instant>,
     test_toggle: bool,
     reverse_y: bool,
     reverse_throttle: bool,
@@ -293,6 +295,7 @@ pub(crate) fn init(modules: &[usize]) {
         coin_held: false,
         test_on: false,
         test_held: false,
+        test_seen: None,
         test_toggle: flag("WAL_NAMCOES3_TEST_TOGGLE", true),
         reverse_y: flag("WAL_NAMCOES3_REVERSE_Y", false),
         reverse_throttle: flag("WAL_NAMCOES3_REVERSE_THROTTLE", false),
@@ -391,8 +394,12 @@ fn poll(board: &mut Board) -> Inputs {
         }
     }
     if board.game == Game::Lla {
-        // the launcher reads the test switch only with the operator panel open (0x01)
+        // the launcher reads the test switch only with the operator panel open (0x01): open a
+        // moment longer than the switch, else it never saw it off and stayed in the test menu
         if board.test_on {
+            board.test_seen = Some(std::time::Instant::now());
+        }
+        if board.test_seen.is_some_and(|t| t.elapsed().as_millis() < 1000) {
             sw[0] |= 0x01;
         }
         for (bit, pressed) in [(0x80, on(Native::Start)), (0x40, start2)] {

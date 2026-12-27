@@ -53,6 +53,8 @@ Gaelco...) start from the same launcher, GUI and images, without Wine.
   is downloaded into `wine-runners/` when missing, at the first prefix setup or game start; the
   system's Wine is not used. `runner_install: false` in `launcher.yaml` turns this off. Run the
   loader as your own user, not with `sudo`.
+* Linux full package: `open-arcade-loader-linux-full.tar.zst` in the releases, GE-Proton and the
+  Wine prefixes included, no download at the first start.
 
 ## Usage
 
@@ -137,6 +139,25 @@ is held at the end. A wheel its Linux driver already locks (Batocera sets the ra
 as it is. The H shifter drives the H shifter games (Daytona Championship USA, SEGA Racing
 Classic, Initial D Zero / THE ARCADE); no gear held is neutral. Force feedback goes to the
 wheel through evdev (constant force, spring, damper), rumble to gamepads through SDL.
+
+### Bezel folder
+
+`bezels_dir` in `launcher.yaml` names a folder of your own bezels, absolute or relative to the
+loader's folder:
+
+```yaml
+bezels_dir: 'D:\Artwork\Bezels'    # or: bezels, ../artwork/bezels
+```
+
+A game's image (PNG or JPEG, 16:9 with a transparent or black opening where the picture is) is
+looked for as `<system>/<name>.png`, then `<folder the dump is in>/<name>.png`, then
+`<name>.png`. `<name>` is the name of the game's `.squashfs` image or dump folder, else its game
+id (`top-gun-2`). It replaces the game's own bezel, and shows where the game's picture does not
+fill the screen. `--bezel <image>` and "No bezel" (`--no-bezel`) go before it.
+
+Linux loader games: only those the Linux loader draws a bezel for (vertical Raw Thrills games as
+Pac-Man, Galaga Assault or Tippin Bloks, Byoyoyo on Linux, Temple Run) show it, and the image must
+be a PNG with a transparent opening.
 
 ### Sinden lightgun frame
 
@@ -294,7 +315,7 @@ as EmulationStation does (120 s), checked for attract mode at full screen or its
 | `mario-kart-arcade-gp-dx` | Mario Kart Arcade GP DX (Namco ES3) | namcoes3 | works (user: 100%); Namcam and Banapass card reader not implemented; cabinet link across PCs | runs: attract mode / title screen | attract mode (2026-12-15) | cabinet link | lamps, LEDs (not seen) | not in the test |  |
 | `point-blank-x` | Point Blank X | namcoes3 | works (headless tests: coins, start, aim and shots, operator menu), 2 guns | runs: attract mode / title screen | attract mode (2026-12-15) |  | lamps (JVS), start and gun LEDs, recoil | not in the test |  |
 | `mach-storm` | Mach Storm | namcoes3 | works (user: 100%) | runs: attract mode / title screen | attract mode (2026-12-15) |  | lamps (JVS) | not in the test |  |
-| `lost-land-adventure` | Lost Land Adventure | namcoes3 | works (user: 100%), 2 guns; test menu behind the game: alt-tab | runs: attract mode / title screen | attract mode (2026-12-15) |  | lamps, recoil | not in the test |  |
+| `lost-land-adventure` | Lost Land Adventure | namcoes3 | works (user: 100%), 2 guns; test menu | runs: attract mode / title screen | attract mode (2026-12-15) |  | lamps, recoil | not in the test |  |
 | `time-crisis-5` | Time Crisis 5 | namcoes3 | works (user: 100%; headless tests: coins, pedals, aim and shots, tutorial, operator menu), 1 gun | runs: attract mode / title screen | attract mode (GPU memory watchdog raised to 12 GB) (2026-12-16) |  | lamps (JVS) | not in the test |  |
 | `tekken-7` | Tekken 7 | namcoes3 | works (user: 100%, online with Banapass cards), 1 player per cabinet | runs: attract mode / title screen | runs: attract mode, title after a ~130 s boot (2026-12-16) |  | lamps (JVS) | not in the test |  |
 | `tekken-7-fated-retribution` | Tekken 7 Fated Retribution | namcoes3 | works (user: 100%, online with Banapass cards), 1 player per cabinet | runs: attract mode / title screen | attract mode (240 s run) (2026-12-16) |  | lamps (JVS) | not in the test |  |
@@ -852,6 +873,7 @@ as EmulationStation does (120 s), checked for attract mode at full screen or its
 | `r-tuned` | R-Tuned: Ultimate Street Racing | lindbergh | not tested: no image on the roms share yet | not tested | no image to test |  |  | not in the test |  |
 | `rambo` | Rambo | lindbergh | not tested: no image on the roms share yet | not tested | no image to test |  |  | not in the test |  |
 | `rambo-cn` | Rambo | lindbergh | not tested: no image on the roms share yet | not tested | no image to test |  |  | not in the test |  |
+| `real-steel` | Real Steel | rawthrills | boots to attract mode, a game played to its end with scripted presses, coins and free play, test menu (2026-12-27, desktop, headless) | not tested | not tested |  |  | not in the test |  |
 | `ring-riders` | Ring Riders | gaelco | boots to attract mode on the Batocera box (2026-12-20, EmulationStation launch); play not tested | not tested | attract mode (4:3 kept); fixed: its wait for its window's MapNotify (loader 508822b82) (2026-12-20, Batocera box) |  |  | not in the test |  |
 | `rock-fever-4` | Rock Fever 4 | igspc | boots to attract mode on the Batocera box (2026-12-20, EmulationStation launch); play not tested | not tested | attract mode (4:3 kept); its sound on the loader's /dev/dsp; loader local patch (not in git) (2026-12-20, Batocera box) |  |  | not in the test |  |
 | `rf5` | Rock Fever 5 | igspc | boots to attract mode on the Batocera box (2026-12-20, EmulationStation launch); play not tested | not tested | attract mode (4:3 kept); sound on the loader's /dev/dsp (130d95e5) (2026-12-20, Batocera box) |  |  | not in the test |  |

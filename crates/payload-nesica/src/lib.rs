@@ -116,6 +116,11 @@ pub extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved: *mut c
         if densha::detected() {
             densha::window_size();
         }
+        // before the start: it reads the folder redirects
+        #[cfg(target_pointer_width = "64")]
+        if sfv::detected(module) {
+            sfv::patch_on_game_drive();
+        }
         wal_payload_common::start("nesica");
         patches::apply();
         wal_payload_common::memdiff::start();

@@ -6,15 +6,15 @@
 //!
 //! | offset | content |
 //! |---|---|
-//! | 0x00 | u32 `a`: switches, bits 0x01 0x04 0x08 0x10 |
-//! | 0x04 | u32 `b`: bit 0x01, 0x04 (4th analog below the boost threshold), 0x08, 0x10 |
+//! | 0x00 | u32 `b`: bit 0x01, 0x04 (the coin switch), 0x08, 0x10 |
+//! | 0x04 | u32 `a`: switches, bits 0x01 0x02 0x04 0x08 0x10 |
 //! | 0x08..0x0B | analogs 0-3, 8 bits: wheel, gas, brake, 4th (boost lever) |
 //!
 //! The game (`0x49f790`) turns it into its button word `a | (b & 0x18) << 2 | (b & 4) << 6 |
 //! (b & 1) << 9` and the analogs into `value / 256`. Its bindings (`CInput::AddButtonPad`):
-//! race 0x01 / 0x02 (start, never set by the real board) / 0x04 (the coin switch: credits);
-//! menus up 0x20, down 0x40,
-//! enter 0x02, back 0x100; 0x100 + 0x20 held then released = the operator menu.
+//! race 0x01 / 0x02 (start) / 0x04 (the boost); menus up 0x20, down 0x40, enter 0x02, back
+//! 0x100; the title screen's 0x100 = a credit, 0x200 = the operator menu (0x100 + 0x20 held
+//! then released: the developers' debug menu).
 //! The natives below are named after those game bits.
 //!
 //! Coin counter (`coin_counter`, not credited by this build): one 8-bit counter on the board, `UsbIO_ReadSysCoins(slot)` returns it (any slot),
@@ -47,13 +47,13 @@ enum Native {
 const NATIVES: &[(&str, Native)] = &[
     ("btn1", Native::Bit(0x001)),
     ("start", Native::Bit(0x002)),
-    // the coin switch (user: credits)
-    ("coin", Native::Bit(0x004)),
+    // the coin switch: a credit on the title screen
+    ("coin", Native::Bit(0x100)),
     ("btn4", Native::Bit(0x008)),
     ("btn5", Native::Bit(0x010)),
     ("up", Native::Bit(0x020)),
     ("down", Native::Bit(0x040)),
-    ("boost", Native::Bit(0x100)),
+    ("boost", Native::Bit(0x004)),
     ("btn10", Native::Bit(0x200)),
     ("coin_counter", Native::Coin),
     // the same bits by value (Storm Rider's bindings differ)
@@ -81,16 +81,15 @@ const NATIVES: &[(&str, Native)] = &[
 
 /// Virtual stick -> board, overridden by the profile `native_map`.
 const DEFAULT_MAP: &[(&str, &str)] = &[
-    // the game's own Enter starts (the board's start bit is never set by the real board)
+    // the game's own Enter too
     ("start", "start+key_enter"),
     ("b1", "boost"),
     ("b2", "btn1"),
     ("b4", "btn4"),
     ("b5", "btn5"),
-    ("b6", "btn10"),
     ("up", "up"),
     ("down", "down"),
-    ("test", "up+boost"),
+    ("test", "btn10"),
     ("coin", "coin"),
 ];
 
@@ -177,19 +176,23 @@ pub(crate) fn split(bits: u32) -> (u32, u32) {
     encode(bits)
 }
 
+/// The record's two button words: `b` first, then `a`.
+fn button_words(bits: u32) -> [u8; 8] {
+    let (a, b) = encode(bits);
+    (b as u64 | (a as u64) << 32).to_le_bytes()
+}
+
 /// The input record from player 1.
 fn record() -> [u8; 12] {
     let stick: StickState = wal_payload_common::input(0);
     let bits = pressed_bits();
-    let (a, b) = encode(bits);
     let mut rec = [0u8; 12];
-    rec[0..4].copy_from_slice(&a.to_le_bytes());
-    rec[4..8].copy_from_slice(&b.to_le_bytes());
+    rec[0..8].copy_from_slice(&button_words(bits));
     rec[8] = stick.axis_u8(Axis::LeftX);
     rec[9] = stick.axis_u8(Axis::Accel);
     rec[10] = stick.axis_u8(Axis::Brake);
     // the boost lever: released high, pressed under the game's threshold
-    rec[11] = if bits & 0x100 != 0 { 0 } else { 255 };
+    rec[11] = if bits & 0x004 != 0 { 0 } else { 255 };
     rec
 }
 
@@ -338,16 +341,17 @@ pub extern "C" fn usbio_ignore() {}
 mod tests {
     use super::*;
 
-    /// The game's conversion of the board words (`0x49f790`).
-    fn game_word(a: u32, b: u32) -> u32 {
+    /// The game's conversion of the record's words (`0x49f790`).
+    fn game_word(words: [u8; 8]) -> u32 {
+        let b = u32::from_le_bytes(words[0..4].try_into().unwrap());
+        let a = u32::from_le_bytes(words[4..8].try_into().unwrap());
         a | (b & 0x18) << 2 | (b & 4) << 6 | (b & 1) << 9
     }
 
     #[test]
     fn encodes_game_bits() {
         for bit in [0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40, 0x100, 0x200] {
-            let (a, b) = encode(bit);
-            assert_eq!(game_word(a, b), bit, "bit {bit:#x}");
+            assert_eq!(game_word(button_words(bit)), bit, "bit {bit:#x}");
         }
     }
 }

@@ -32,7 +32,8 @@ runner_install: true
 # One prefix for all the games, with every game's winetricks verbs preinstalled
 # (prefix_tricks). A game that cannot share it sets its own prefix (and prefix_tricks).
 # A new prefix is unpacked from <prefix>.tar.gz when present (tools/prefix-archive.sh: no
-# winetricks downloads on the first start), else created from scratch.
+# winetricks downloads on the first start) or copied from <prefix>.base/ (the full Linux
+# package), else created from scratch.
 prefix: wine-prefix/full
 # Archive of a game's own prefix (<prefix_archive>.tar.gz and .version), empty: the prefix's
 # own (<prefix>.tar.gz). wine-prefix/full: an own prefix starts as a copy of the shared one,
@@ -179,6 +180,10 @@ env:
   # OpenGL buffer swaps held to 60 per second, native Windows only (Linux: vsync paces them).
   # "0": no limit.
   WAL_GL_MAX_FPS: "60"
+  # The frames shown on the screen's refreshes, without tearing, native Windows only (the
+  # Linux loader's OpenGL games too): "1" on, "0" as the game asks. A 60 Hz screen
+  # then paces the game in place of the limits above. The GUI's Common options.
+  WAL_VSYNC: "0"
   # Free play where the system's payload can set it (apm3, konami, segashell, europar, unis,
   # namcoes3's WMMT5 terminal, linuxloader): the common option ("0": coins; a system's own variable,
   # WAL_KONAMI_FREEPLAY..., wins). The GUI's Common options, Batocera's FREE PLAY.
@@ -262,6 +267,14 @@ controls:
 # Batocera (/userdata/saves: the same save data as games started from EmulationStation).
 squashfs_saves: saves
 
+# The user's folder of bezels (launcher.yaml: every game), absolute or relative to <root>, empty:
+# none. A game's image there replaces the profile's bezel, as --bezel does (--bezel and
+# --no-bezel go first): <system>/<name>.png, <folder the dump is in>/<name>.png or <name>.png
+# (.jpg, .jpeg), <name> the dump's (its image without .squashfs, its folder), else the game id.
+# The Linux loader's games: PNG with a transparent middle only, for the games it draws a bezel
+# for (vertical Raw Thrills games, Byoyoyo, Temple Run).
+bezels_dir: ""
+
 # The Linux loader's games (system: linuxloader, docs/LINUXLOADER-INTEGRATION.md): no Wine,
 # the Linux loader runs the dump's ELF (its .windowsloader file names it), its input and outputs
 # through the launcher's TCP server (INPUT_MODE 3).
@@ -305,6 +318,8 @@ linuxloader:
       # of the X screen's size, Windows: its resolution), the game scaled to it
       FULLSCREEN: 1
       HIDE_CURSOR: 1
+      # vsync in place of its frame limiter (Windows)
+      VSYNC: "{WAL_VSYNC}"
     Emulation:
       # the common free play option
       FREEPLAY: "{WAL_FREEPLAY}"

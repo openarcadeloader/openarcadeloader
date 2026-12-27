@@ -277,6 +277,9 @@ those profiles add `tricks: [d3dcompiler_47]`.
 * `DeviceState` keeps the raw state of one device (`HashMap<RawKey, i32>`) and computes its
   contribution on demand. `merge()` ORs buttons and keeps the largest-magnitude axis per player,
   then applies `stick_as_dpad`.
+* `dpad_steering()`: gamepads whose lever is a d-pad (arcade encoders) steer too: d-pad left /
+  right also drive `lx` (full deflection) in the games that use `lx` without `ly` and have no
+  use for left / right. Games with their own left / right (menus, shift lever) are left alone.
 * `Hub` (input.rs):
   * SDL3 runs on the main thread (`wait_event_timeout` 4 ms). `SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS=1`
     is required: the game window has the focus.
@@ -430,6 +433,12 @@ the next start would replace it by the archive). "Set up all missing" queues the
 time; a game does not launch while one runs. The archives are not downloaded: they hold
 installed Microsoft / NVIDIA / Creative runtimes, which their licences let us redistribute only
 as their installers.
+The full Linux package (`open-arcade-loader-linux-full.tar.zst`, release.yml) holds GE-Proton and
+these three prefixes, installed: `tools/linux/package-prefixes.sh` builds them (CI caches them until
+the runner, the verbs or their code change), `tools/linux/pack-full.sh` packs them with their
+common files next to each other for zstd (759 MB, 1875 MB as `.tar.gz`). They are the folders
+`wine-prefix/<name>.base`, copied to `wine-prefix/<name>` where an archive would be unpacked, with
+the same `.version` rule: a newer package extracted over an older one keeps the saves.
 Verbs whose defaults would affect the other games of the shared prefix get registry settings
 right after their install (`TRICK_SETTINGS` in `wine.rs`, none at the moment: ffdshow, tried for
 Aliens Extermination's DivX movies, registers DirectShow decoders of high merit for every
@@ -687,7 +696,7 @@ static). Same dumps, profiles, payloads and run loop; the platform modules are s
 * `win/keyboard.rs`: Raw Input keyboards (`RIDEV_INPUTSINK`, message-only window), scancodes
   translated to the Linux key codes of `keys.rs` (evdev's names, checked against evdev by a test).
 * SquashFS images (`squashfs.rs`, `win::Mount`): `mount.exe` (squashoverlay,
-  github.com/aderumier/mount_squashfs_overlay: WinFsp, the image read in place) next to the
+  github.com/aderumier/mount_squashfs_overlay_rust: WinFsp, the image read in place) next to the
   launcher or in the PATH, on a free letter from Z: down, writes in `<save_dir>/upper` (OCI
   whiteouts, not overlayfs'); killed at the end to unmount. Needs WinFsp >= 1.10. No run
   directory for an image: the game runs in its mount (`RunOptions::in_image`), the payloads
@@ -1302,6 +1311,12 @@ cabinet and code base. Profile `nesica/gunslinger-stratos-3`, the same `WAL_NESI
   Output" the second device), else its mastering voice fails (device index 0x100), no output
   device is counted and the system check raises 10000008. The profile's `WAL_PATCHES` empties the
   pattern (+0x27703B8): the first device.
+* **No sound on the default output** (issue #54): the first device is the player's headset, its
+  mastering voice's volume the headset's knob (0-100, +0x5C of the object at +0x359A0A0, read from
+  a board absent here), set every frame: 0, silent (Gunslinger Stratos 2 leaves the volume alone
+  without the board). Only the other active outputs, which the game also plays on, were heard. The
+  profile's patch makes the knob's read (+0x1109C0, used by the sound code only) answer 100.
+  Windows 11, two outputs: the default one's peak 0 before, the same as the other one's after.
 * **Free play** (the common option): the credit control shows FREEPLAY when the settings object
   (pointer +0x310BD08, constructor store +0x3F0903) has +0x100 (free play) or +0xBC set; the
   payload keeps +0x100 as the option says. +0xF0 is no longer free play in this build (a 0-9
@@ -1832,7 +1847,17 @@ wal-loader); its NESYS client is `Plugins\NESYSUtil\NESiCAUtilLib.dll` on the pa
   (later characters and stages, the toon shader's data asset...). The dump's `Patch` folder at
   `C:\Patch` (profile `c_folders`); without it the game reads null objects (TitlePlate's
   `TypeXSpec` at +0x23719DE, the toon shader's data asset at +0x4F5EFD) and stops: the payload
-  logs the missing paks.
+  logs the missing paks. Native Windows, a game on another drive than C: (issue #58): the
+  payload redirects `<its drive>\Patch` and `\Patch` too (`patch_on_game_drive`).
+* The dump's root is the folder holding `WindowsNoEditor`. A `.windowsloader` written inside it
+  put `UIO_AMIC.dll` in a folder the game does not read: no input (issue #58). The launcher takes
+  the root from the executable index (`exe_index::root_above`: the known path, size and MD5), as
+  the GUI does when such a folder is chosen.
+* Native Windows: the first start saves a 1280x720 window in `GameUserSettings.ini`; with it the
+  next starts made a second `UnrealWindow` during the loading screen and froze (main and loading
+  threads waiting for the renderer, `UIO_AMIC_Open` never called: no input, issue #58). The
+  payload removes the file at each start (`window_settings`). Light punch and medium kick
+  confirm; "No" to the card registration asks again (the card stays on the reader).
 * Text: Scaleform's font library is `fonts_<culture>`; the US locale's English one has no
   Japanese glyph (empty boxes). `-culture=` is not read: the payload writes `Culture=ja` in the
   saved `Engine.ini` (`%LOCALAPPDATA%\StreetFighterV\Saved\Config\WindowsNoEditor`).
@@ -2759,12 +2784,16 @@ menu) starts `LLA\Binaries\Win64\DomeShooterGame-Win64-Shipping.exe`; they share
   ends (0x62fd0). The overlay took the game's focus and GNOME pinged it ("not responding");
   over the game as a popup it took the game out of full screen. The payload creates it as a
   popup and, while small, moves it off the screen without activation; when the launcher puts
-  a window full screen on top (the menu, then the game back), it is activated. The window
-  manager still keeps the full-screen game above the menu (a black screen on Batocera): alt-tab
-  to see the test menu. Its first show must stay
+  a window full screen on top (the menu), it is activated. The shrunk game window stayed the
+  active one: gamescope showed it alone, scaled to the whole screen (black with a bright edge),
+  window managers kept it above the menu. The payload hides it instead (its size kept: the
+  engine shows its window again when it is resized) and shows it when the launcher's window is
+  small again. Star Wars Battle Pod's launcher is the same (0x68420 / 0x68510, issue #64), with
+  the same hooks. Its first show must stay
   (hidden, or shown without activation: the test menu pages were never built, a crash at
   0x48210 on the test switch). The test switch counts only with the operator panel bit
-  (byte 0, 0x01) on. Inside gamescope (headless test runs) the menu is not seen.
+  (byte 0, 0x01) on: that bit stays on 1 s after the switch goes off, else the launcher never
+  saw it off and stayed in the menu.
 - **Not done.** Gun outputs (recoil), Banapass cards.
 
 #### Time Crisis 5
@@ -3121,7 +3150,8 @@ loads the payload at the entry point (profile `payload_loader`, `payload_install
   monitor (LM, client type 2: the shop's server and display PC) on its network, else error
   21-01 LIVEMONITOR DISCONNECT (other loaders need two PCs too). The profile's `background`
   starts the same executable as the LM (`-wal-lm`), without player input, its window unactivated,
-  out of the taskbar and moved off the screen (GNOME keeps it at 0,0, behind the cabinet's). The
+  out of the taskbar and moved off the screen (GNOME keeps it at 0,0, behind the cabinet's),
+  muted (`WAL_VOLUME` 0 for it alone, else its attract music plays over the cabinet's). The
   cabinet is the game played: a borderless screen-sized window (`WAL_WINDOW_POPUP`,
   `WAL_WINDOW_SIZE: screen`; the LM's hooks call user32 itself, not these options), started once
   the LM listens on its P2P port (127.0.0.2:30000 taken; its first boot builds its shader cache,
@@ -3661,14 +3691,23 @@ Wahlap Technology's Windows PC cabinets (Storm Racer G, 2013, with Sega; Storm R
 statically. System `wahlap`, payload `wal_wahlap.dll` installed as `usb_io.dll`.
 
 - **Board (`usbio.rs`).** `UsbIO_InitSystem(0)` = 1 (board found; -3 would leave the game on
-  the keyboard and XInput). `UsbIO_GetInputdata` fills `{u32 a, u32 b, u8 analog[4]}`; the game
+  the keyboard and XInput). `UsbIO_GetInputdata` fills `{u32 b, u32 a, u8 analog[4]}`; the game
   (`0x49f790`) makes its button word `a | (b & 0x18) << 2 | (b & 4) << 6 | (b & 1) << 9` and the
-  analogs `value / 256` (wheel, gas, brake, the boost lever: bit 0x100 when under
-  `UsbIO_SetBoostThreshold`). Bits from its `CInput::AddButtonPad` tables: 0x04 the coin switch,
-  0x02 start (never set by the real board: start is the game's own Enter key, below), menus
-  up 0x20 / down 0x40 / back 0x100, operator menu 0x100 + 0x20 held then released. The board's
+  analogs `value / 256` (wheel, gas, brake, the boost lever). Bits from its
+  `CInput::AddButtonPad` tables: 0x04 the boost, 0x02 start (with the game's own Enter key,
+  below), menus up 0x20 / down 0x40 / back 0x100, on the title screen 0x100 the coin switch (a
+  credit) and 0x200 the operator menu (Start on its last entry, one Up from the first, saves
+  the settings in `assets/save/saveData.dat` and leaves). The board's
   coin counter (`UsbIO_ReadSysCoins` / `DecCoin` / `CleanCoin`) is emulated but not credited by
   this build. Its memory calls are stubs in the real driver too (the game keeps files).
+- **Laps.** The exe is older than the dump's race files: it reads `numLaps` (2 everywhere), the
+  track menu shows `numLapsDef` (3 for Circuits of Rivers and the reverse tracks). `WAL_PATCHES`
+  makes the race read `numLapsDef` / `numLapsShort` / `numLapsLong` by the operator's Game Time.
+- **Free race for the winner.** `WAL_WAHLAP_WIN_BONUS` (on; `0`: as the game). The exe has it, turned
+  off by its `noBonus` option (default 1, its operator item hidden) and for linked cabinets only:
+  `0x4077f0` gives the number of winners from the number of players (table `0x5d862c`: 2, 5, 8
+  players for 1, 2, 3 winners). On: `noBonus` 0, one winner from 1 player. After the results
+  "You Got A Bonus Game", then the track and car menus, without the title screen nor a coin.
 - **Inputs from the launcher only (`keys.rs`).** The game reads the PC keyboard from its
   window messages and pads through XInput: its `PeekMessageW` drops the real key messages and
   returns the key messages of the `key_*` natives (start = Enter), `XInputGetState` reports no
@@ -8646,6 +8685,16 @@ player's `WebPlayer.ocx`, `webplayerconfig.exe`, its manifest and `virtoolsview.
 #### Monster Eye 5D (IGS, `monstereye.rs`, work in progress)
 
 IGS Unity 4.6.6f2 lightgun (2017), 32-bit stock player. The cabinet disk was copied without
+Unattached animation clips: 214 of the readable clips were on no Animation component's default clip
+and in no row of `tools/monster-eye/*.tsv`. Checked against the scripts' references: 192 of them are
+used by the game itself (123 by the shots' `AnimationTriggerAction`, whose character exists in every
+case; the others by Animation lists, `CombatAttack`, `CombatObject` and similar), so the hero
+cutscene clips need no hooking up. 22 have no user: 4 are our own replaced Stage 5 boss copies
+(sharedassets109), 13 are Stage 3 beetle boss clips (sharedassets65: idles, flights, a landing,
+`s3_c05_5830-6017`, `s3_c23_6450-6600`), and 5 are single ones (`Threaten1_forever`,
+`bullet_hit_light`, `Take 001` in sharedassets24, `FlyingFish_die`, `path4-1_13_catch_M_02`). To do:
+look for those last 18's place, first the two beetle clips named after cuts 05 and 23.
+
 IGS's decryption: 20 DLLs and 66 asset files are encrypted. The cipher works on 16-byte blocks
 and does not depend on the block's position (the zero block always encrypts to `b7231ecd...`).
 The clusters of the protected files hold leftovers of an older, fully encrypted install of
@@ -8956,8 +9005,7 @@ is not on the image. The playable copy is rebuilt from what is readable:
     gauges (`WAL_MONSTEREYE_BARS=1`), boss gauge (`WAL_MONSTEREYE_BOSS_BAR=1`), continue
     banners (`WAL_MONSTEREYE_CONTINUE=1`) and stage results (`WAL_MONSTEREYE_RESULT=1`) draw
     them again for a copy rebuilt before these atlases. The payload still draws the stage
-    select, the QTE panels, `GAME OVER` (`UIGameOver`'s atlas is still lost), the hurt flash and
-    the crosshairs.
+    select, the QTE panels, `GAME OVER` (`UIGameOver`'s atlas is still lost) and the crosshairs.
   - *Script slots rechecked* (`monoscripts.tsv`): every used slot's components checked against
     its class's serialized layout (Unity 4.6, 32-bit: 4-byte aligned bools, `[Serializable]`
     nested classes inline, arrays of other classes not serialized, generic bases substituted,
@@ -8985,8 +9033,27 @@ is not on the image. The playable copy is rebuilt from what is readable:
     seconds left (red from 3) and `PRESS START` (free play) or `INSERT COIN`; over the dead
     player's half while the other plays; `GAME OVER`. The start button continues
     (`StageManager.UpdateAfterStage`: a credit, `Revive`).
-  - *Hits*: the hurt pictures (`GetHurtUI.ShowPlayerHurtEffect`: claws, bites) are lost;
-    a player's HP going down flashes the picture's edges red for 0.6 s.
+  - *Hits* (`MonsterEyeHurt.cs`, sharedassets130:130-134): the pictures the game puts over the
+    screen on a hit (`GetHurtUI.ShowPlayerHurtEffect`) were lost with their atlases, in every
+    stage. They are drawn in code after the cabinet videos: the jaw of teeth (`DamageBite`), the
+    cracked glass of a thrown object (`DamageGlass`), claws, whip, sting, scars, slime, electric
+    shock, and the red smoke of the borders; the game's own hurt script shows and fades them.
+    `QTE_time_sign` (atlas 129) fills its rectangle: it is also the white flash of a hit.
+    `--hud <game> <tools> <file>` rewrites one file's atlases, `--hurt <png>` draws previews.
+    A copy rebuilt before this: `WAL_MONSTEREYE_HURT=1` has the payload flash the edges red.
+  - *Effects never started* (every `_TriggerConditionMeet` name of the levels compared with the
+    clips' events): the names no clip calls are either in clips that were lost, or IGS's own
+    leftovers. Stage 5's finale is of the second kind: the cameras of Cut16-18 are readable
+    (sharedassets115) with all their events, and none starts `cam5_16-4_cut_1`, `cam5_16-5`,
+    `cam5_16-7`, `cam5_18-3`, `cam5_18-4_cut_1`...: not added. Same for Cut06 (`cam5_06_cutscene`).
+    Added to rewritten cameras (`lost-clips.tsv`), timed on the video: Cut04's wrecks and smoke
+    (`EF_cut04_02`, `_04`, `_03`, the claw's dust), Cut13's dust (`Stage5_Cut13_1` at the left
+    slam, `_02` at the right one, `_04` and `_03` when the hand breaks the corner,
+    `cam5_13-1_cutscene` over the street). Not placed: Cut03's `EF_stage5_cut03` and
+    `cam5_03-4_cutscene`, Cut04's `EF_cut04_05`, and other stages' (Stage 1-2, 2, 3).
+  - *Placed objects* (`placed-objects.tsv`, `--place <game> <tools>`): copies of the game's own
+    objects put where a level lacks one. Cut13's black smoke column behind the brick building:
+    Cut15's fire smoke, larger, with the dust's dense material (sharedassets3:15).
   - *Free play* (`monstereye.rs`, `WAL_MONSTEREYE_FREEPLAY`, else `WAL_FREEPLAY`):
     `CoinManager.CoinModeType` held at `FREE_PLAY` (every 500 ms: each `Initialize` takes the
     operator setting again, 8 coins a game and 6 a continue on the dump); unset leaves the
@@ -9349,6 +9416,24 @@ is not on the image. The playable copy is rebuilt from what is readable:
     broken weak point (enabled still, `IsHittable` only while `HP > 0`) and reloads 24 key
     reads in every 240.
   - *Stage 1-1's opening* (Cut01, level1; cabinet video 13:31-14:12): its 14 shots (the 15th,
+  - *Stage 1-2 and 4-1 after the cabinet's video*: the deck camera's stands were found from the
+    video's frames: the bearings of parasols, tables, banners and the planter (level54, planter
+    at 4.2,0, radius 2.6) under the clips' 40 degree view give one position each (x,z,heading):
+    10.2,0,270 the planter; 9,1.5,157 the sea railing; 8.75,5,172 the drinks kiosk; 4,4,121 the
+    far arch; a dash round the planter to 0.9,-2.4,8 the bridge, where the king crab drops at
+    0.8,4.2; -6.5,-1,52 for loop 3, the mountains, the crab behind the fallen parasol. The small
+    crabs come over the round railing (centre 5,0, radius 12.9) where the camera looks.
+    - The deck and the ending have their own sky (sharedassets27:1016, `sky:...*r,g,b` = a
+      `_Tint`): Sunny3's readable faces, bright, as the scene's grading (gamma 1.29) darkens
+      them. `patches.tsv` points level54 and level55's RenderSettings and scene-enter trigger at
+      it; Sunny1 stays the other stages'.
+    - Cut13-1 (the swim to the oxygen tanks): Jack's and Betty's clips (sharedassets43:11, 10)
+      were lost, `SwimController` threw at each frame and neither was seen. `swim:` rows
+      (`SwimClip()`) play the breaststroke of the next cut's clips (sharedassets49:11, 13) there
+      and back with the pelvis held: the controller moves them.
+    - Stage 4-1's collapsed hall: its 12 blue smokes were on an invisible stand-in, they have a
+      material of their own (sharedassets26:1140); the planter bushes finer, darker leaves (1141,
+      1142). `patches.tsv` path id `*<class>`: the bytes in every object of that class.
     number 8, is never played) lost everything that moves: cameras, visitors, scorpions, heroes,
     the case, the big tail. All are rows of `lost-clips.tsv` (sharedassets2:182-274, 322-398),
     each shot as long as the video's, laid out over the street of level25 against its frames.
@@ -9396,7 +9481,7 @@ is not on the image. The playable copy is rebuilt from what is readable:
     second camera clip, the king crab's four paths and the 20 small crabs' were lost
     (sharedassets35, a stand-in): the cut ended after 2.5 s, straight on to Cut09. They are
     rebuilt (sharedassets35 rows): the small crabs climb over the railings in waves and attack;
-    the king crab leaps in at 13.6 s, then the scene's own triggers drive it: loop 1
+    the king crab drops from the sky at 16.2 s, then the scene's own triggers drive it: loop 1
     (`T04_toLoop1` at its end), weak points 1 broken -> loop 2 (`T06_Loop2loop` back to 3.5 s),
     2 and 3 broken -> loop 3 (`T11_Loop3loop` back to 0.5 s, camera to 31.5 s), dead ->
     `NextCut`. The camera holds 27-31 s (`/cut08/Trigger02_CameraLoop` at 30.95 s, back to 27
@@ -9426,8 +9511,12 @@ is not on the image. The playable copy is rebuilt from what is readable:
     body is not at its path's point but over it, 2.6 m for the stag beetle and 6-7.5 m for the
     rhino beetle: aimed at the point, the camera had the boss off the top of the picture), the
     stag beetle's weak points `cut07_Atk01/02/04/06` and the rhino beetle's 03/05/07 with their
-    attacks; Cut08's first shot (the rhino beetle against the rock face, which breaks:
-    `/Stage3_Cut8_04`); Cut09's first clip (5.47 s, where `Trigger_Camera3_09_battle` sets the
+    attacks; Cut08's first shot (3.4 s: the rhino beetle in profile against the rock face, slowed
+    down (`_SetGamePlaySpeed`), which breaks: `/Stage3_Cut8_04`, its dust EF_Smoke_04 on a
+    material of its own, sharedassets2:3002, by a patch of level67: the texture's stand-in shared
+    with the fires' smoke is too faint to see). The train's material (sharedassets57:11) has a
+    shader with the normal map (sharedassets2:173, patches.tsv): without it the flat car's floor
+    was one white sheet under the sun; Cut09's first clip (5.47 s, where `Trigger_Camera3_09_battle` sets the
     lift and the beetles' paths when `cam3_09_battle_1` starts: it starts the lift,
     `/Cut09/Trigger_Enable_Elevator`, which was missing, and the camera rides it: the platform,
     up the shaft, then round to the next clip's first view, where the beetle comes). The tree
@@ -9453,16 +9542,70 @@ is not on the image. The playable copy is rebuilt from what is readable:
     doubled. Its own body clips (sharedassets101) were lost too: `copy:<file>:<path id>*2`
     rows of lost-clips.tsv (`ScaledClip()`) write cut 04's 150X clips at twice their size
     (positions and their slopes; the 300X rig is the 150X's doubled) into sharedassets109.
-    Cut09 (the helicopter fight's first part, video 38:46-39:50): its boss path was lost; the
-    rebuilt one keeps the boss on the camera's look (the bitten, clawed or tail bone 30-38 m
-    ahead in an attack, 55-70 m between them, the head toward the camera, the feet not below
-    the street), its six attacks (`cut09_atk01_bite`, `02_tail`, `03_claw`, `04_claw`,
-    `05_bite`, `06_bite` with their `V_cut09_*` attacks) open in the camera's slow-downs
-    (`_SetGamePlaySpeed` at 6.48, 19.5, 31.5, 35, 44.33 s, the bullet time of
-    `cut09_atk03_claw_slowmotion` at 28.67 s), in clip time (a slow-down slows the clips).
-    The fighters' and helicopter's paths (sharedassets109:15-21) are not rebuilt.
+    That layout (one stock 150X clip per beat, one bone pinned to the picture) never looked like the
+    cabinet and is replaced: the chase has its own body clip (sharedassets109:9020, started once
+    with the path) and both were fitted together to about 100 frames of the cabinet video
+    (kqHxvqKdeJQ, 61:18-62:15). Eyes, snout, chin, joints, claw tips and tail were marked on each
+    frame; the root and the joints of spine, neck, jaw, arms, legs and tail were solved so that the
+    marks land there through the readable camera clip of that instant (its field of view is
+    animated, 20-30 degrees), one solution for all frames at once with smooth motion between them.
+    The result is `stage5-chase.tsv` (rotation keys per bone, 0.7 degree tolerance), read by a
+    `copy:...^<stage5-chase.tsv` row; the row 109:14 holds the root's keys every 0.05 s and the
+    attacks. Where the cabinet shows no monster the body waits under the map. Checked on sheets of
+    cabinet frames over game frames of the same clip time. Known differences: the back is turned to
+    the camera where the cabinet shows the throat's side (12 s), the tail's rings sit further
+    along the tail.
+    *The tail goes through the helicopter* (cabinet 61:42.6-61:43.2, looked at 60 frames a second):
+    as the slow motion ends the camera turns 184 degrees left, from the right door through the
+    cockpit to the left door, while the monster stands ahead and swings its tail from the right side
+    over the helicopter to the left: tail in the right door, the rump and its spikes filling the
+    cockpit windows, the tail again in the left door, its tip to the left, sinking away. The bones
+    of the tail are placed round the camera there (azimuth, height, distance at 20.8-21.4 s of the
+    clip), the cabin's turn (109:15) opens the left door in time.
+
+    The players' helicopter (109:15) moves with the camera. `MonsterEyeHelicopter.cs` builds what
+    the cabinet shows of its cabin by picture angles: `DoorView()` (the curved striped door edge, a
+    mounted gun, two seat backs; only the faces turned to the chase camera, so Cut15's flight up to
+    that door shows the heroes) and `CockpitView()` (window frames and dashboard, inside the nose).
+    The row turns them round the camera to the places marked on the video, and keeps the
+    helicopter behind the camera the rest of the time.
+
+    `MonsterEyeRebuild --clips <game folder> <tools dir> <asset file>` and `--heli ...` write one
+    asset file's clips, or its helicopter, again in a folder already rebuilt (seconds, no full build).
+
+    Cut09 (the helicopter fight's first part, video2 47:06-48:10): its boss path was lost. The
+    rebuilt one (sharedassets109:14) is laid out beat by beat after the cabinet video, on the
+    readable camera clip (whose `Sound/Boss*` events date the attacks): each beat holds one
+    bone (snout, right claw, tail tip) every 0.25 s at a distance on a ray of the camera
+    (offsets in picture widths) horizontally, with a body heading relative to the camera, the
+    body clip posed at its own time. The root's height does not follow the camera: steady
+    poses keep one height for the beat (the street, at most 6 m under it), the attacks whose
+    bone travels 30 m (bites, claws) follow the bone's height smoothed over 1.5 s. A full pin
+    of the bone made the body rise and sink with the helicopter and drop under the picture
+    between beats (it looked like flying); one fixed height per attack lost the claw from the
+    picture. Out of view it stands on the street 140 m behind the camera. The body clips
+    start without cross-fade (0.01 s): their poses lie 100 m apart in the rig's space and a
+    0.3 s blend swept the body across the picture. The helicopter flies at 20-55 m and the
+    150X clips reach 25-40 m: the first bite and the claws need the root 15-35 m over the
+    street.
+    Beats (clip time): claw over the white building 4.6, bite 1 close at the centre 6-12.4,
+    profile 16, tail sweep across the picture 18-20.9, head growing from the left to the
+    centre 22.6-26.2, claw 1 through the bullet time 26.9, the hand raised from below
+    29.8-31.9, head in from the left 32.8 and bite 5 at the centre 34.9-38.6, bite 6 from the
+    upper left 43.6-47.4; out of view between them and gone
+    for the fighter's crash, as on the cabinet. Its six attacks (`cut09_atk01_bite`,
+    `02_tail`, `03_claw`, `04_claw`, `05_bite`, `06_bite` with their `V_cut09_*` attacks)
+    open on those beats, in the camera's slow-downs (`_SetGamePlaySpeed` at 6.48, 19.5, 31.5,
+    35, 44.33 s, the bullet time of `cut09_atk03_claw_slowmotion` at 28.67 s), in clip time.
+    Idle and steady clips hold a pinned head (the bite clip throws it 20-50 m a second: a
+    head pinned on it thrashes the body and leaves the picture). `Path5_09_Helicopter_01`
+    (15) is the players' own helicopter, not a wingman: camera-relative, its scene pose 1.6 m
+    left, 2 m under, 0.75 m ahead of the camera, the cabin whose red seats the cabinet shows
+    at the picture's edge; the helicopter's model was lost and the generated one has no
+    cabin (held there its hull fills the picture), so it stays 600 m under the camera.
+    The fighters' paths (sharedassets109:16-21) are rebuilt (*Stage 5 Cut09's allies*).
     Cut13 (its second part, on the parking tower's block, video 39:52-41:30; its fight redone, see
-    *Cut13's fight, second version*): its nine camera
+    *Cut13's fight, third version*): its nine camera
     clips (sharedassets113:25-33) and boss paths (34-36, 47) were lost, so the cut ended after
     `cam5_13-1`. The rebuilt clips follow the cut's own trigger state machine
     (`CameraChangePathTriggerAction`, `CombatPathSwitchPathTriggerAction`): `cam5_13-2`
@@ -9530,11 +9673,62 @@ is not on the image. The playable copy is rebuilt from what is readable:
     unknown 16-byte blocks is walked along a whole sibling of the same rig; a lost key holds the
     nearest known one (or the sibling's first), so only a few still bones lose detail. Stage 5's
     Bruce in Cut06 (106:6) and the ending's Doctor and Bruce (118:34, 39, 60, 71, 75, 76).
-  - *Cut13's fight, second version*: the boss holds the block from behind, hands on its two side
-    roofs (`copy:` clips with the front legs, neck and jaw held by `^<bone>=`), the head turned to the
-    helicopter. Its paths 34 and 36 repeat their attacks for ten minutes: a path that switched to
-    itself at its end stopped there (no more rings, the camera looped for ever and the stage never
-    ended). A headless run now reaches the finale and the score.
+  - *Cut13's fight, third version, fitted to the cabinet* (`stage5-roof.tsv`, clips
+    sharedassets109:9021, 9023-9025 and sharedassets101:133, 136, 137, 139, 143, 145, 147, 149, paths sharedassets113:34-36, 47, cameras 26-33): the second version
+    held one body pose with the hands planted for the first camera only: from the higher cameras
+    the hands hung in the air and the monster seemed to float over the block. Now cameras and
+    monster both come from the video (42:17-43:06): the cameras from the eight windows of the
+    middle building's top floor (b409d), marked on the frames and solved with FOV 40, the windows'
+    places solved with them; then the monster's landmarks (snout, chin, eyes, horns, shoulders,
+    elbows, wrists, claws) on about 55 frames, the pose solved through those cameras. The path
+    holds the monster still in the left and right phases; only the bones move.
+    - `stage5-roof.tsv` holds one motion per clip, `[left]` to `[down]`: `^<stage5-roof.tsv:<motion>`.
+      A motion only plays the video's frames forward: the first loops played them backwards and
+      forwards, the arms swung and the camera went left and right at the wrong times. Waiting, the
+      cameras 27 and 28 now hover round the cabinet's last frame (1.5 m, 2 deg).
+    - *The body clips the triggers play* (sharedassets101): 133 the left cannon's roar then a throw
+      (T28, every 6.975 s of path 34), 137 and 136 hit in the left and in the right phase (T21; T25,
+      T23), 139 rising, 143 breathing, 145 the spit. `MonsterAudioByAnimation` (level112:6878) names
+      these clips: with them the roars and the hurt cries are heard.
+    - *Planted hands*, each whole on one building: the right one on the front-left edge of the left
+      building's roof, the left one on the right edge of the brick building's (roofs at 56 m), as on
+      the cabinet, except while they throw. The hand is solved first (palm on the roof, the finger
+      bones bent over the edge onto the wall, the skin kept out of it), then the arm that carries it
+      there: 0.1 m off on average, 2 m at worst for a moment. The motions hold the finger bones too:
+      the hands kept one curl before and hung in the air in front of the walls. A shoulder still
+      sinks up to 4.6 m behind the middle building's edge in about 20 frames (the body's place).
+    - *The cut into the fight*: camera 25 goes from the view over the monster straight to camera 27,
+      as in the video (it had an approach of 3.2 s, the monster in another pose, its hand on the
+      middle building). Path 34 is 2.7 s shorter before the fight, so T20a's loop starts at 23.3 s
+      of it, not 26 (`patches.tsv`, level112:7884).
+    - *An event at 0 of a path or camera may never fire*: a trigger with a delay starts the clip at
+      the delay's overshoot (`StartTime + startBias`), past 0. T21 (delay 1 s) starts path 36, whose
+      clip was never played: the monster stayed in the hit clip. Those events are at 0.1 s.
+    - *The screams' effects* were never started: `/Effects/Ef_S5_Cut13_HeatDistort 1` (heat haze and
+      radial blur), `/Ef_S5_Cut13_MouthFire`, `2`, `3`, and for the last scream
+      `/cut13/Trigger/T03_atk04_camshake`, by `_TriggerConditionMeet` on the paths and cameras. They
+      stand still in the world, away from the rebuilt monster's mouth: moved there (`patches.tsv`,
+      level112).
+    - *The hand and the end* are the lost body clips the cut's own triggers play with their camera:
+      sharedassets101:149 (`[hand]`, T10 and T12, camera 32: leaning on the right hand, on the
+      left roof's corner) and 101:147 (`[down]`, T07 and T14, camera 29). Paths 35 and 47 only hold
+      the monster's place, the clips move its `@Root` (`@Root<TAB><time>:x,y,z; ...` in the table):
+      path 47 starts only when the hand was broken, path 35 on its own clock, and both ran out of
+      step with camera 29. The clips' last pose is held long, they are played in a loop.
+    - *The end*: head down, the scream, the open-mouthed lunge that rolls past the camera. The
+      cabinet plays it slowed down (its dust hangs in the air): camera 29's `_SetGamePlaySpeed` 0.3
+      from 0.2 s to 0.98 s of the clip (2.6 s for the player), then 1. T07 and T14 blended into that
+      camera for 1 s of game time, over 3 s with the slow motion: 0.2 s now (`patches.tsv`,
+      level112).
+      The scream also starts the game's own slow motion effect (`_VFX_SlowMotion_On`, 2.6 s: speed
+      lines and blur at the edges), as the original clips do beside every `_SetGamePlaySpeed`.
+    - *Arms outside the buildings*: the solve above knew no walls. The arms are solved against the
+      buildings' height map.
+    - *The sun* (`patches.tsv`, level120:9226): intensity 6 -> 3.5. It burnt the walls that face it
+      to white (the brick house and the pale tower on the right); the cabinet shows tan bricks. It
+      lights Stage 5 from the helicopter chase to the end. Not the cause: the lost specular maps'
+      stand-ins, light maps (none in Stage 5), the effect preset's bloom and tone mapping.
+    - The throws start from the monster's hand, at its throws, and end 4 m before the new cameras.
   - *The Doctor* (sharedassets103: 26 face, 35 `doctor_up`, 39 `doctor_down`, 42 hair, materials 3
     and 4): Stage 5's ending played round an invisible person. She is made as the heroes are
     (`shape=Doctor`): the body and the legs are two meshes (`part=up`, `part=down`), the open lab
@@ -9755,7 +9949,11 @@ profile, another `main.vmo`): a Virtools 3.5 player linked into
   + / -, 0x80 a coin, counted once per 100 ms held), X and Y of each gun (bytes 7..14, big
   endian, 0..4095 across the screen from the bottom left), `0D`, the XOR of the 25 bytes before.
   The game maps them through `coin.ini`'s calibration (`Gun1xMin` ... `Gun2yMax`, the operator
-  menu's gun settings). The PC's frames (`40 80 ..` outputs, `50 90 0D`) are ignored.
+  menu's gun settings). Byte 4 is the steering wheel's state (0 left, 1 right) and byte 5 its
+  speed (`UserBB HardWare Wheel`): `main.vmo`'s `方向盘` sets `Steering L` / `Steering R` from
+  them above speed 10 and clears both below, each frame, so its keyboard arrows (`互动按键`) never
+  last with the board on. Left / right of either player turns it (issue #57). Button bit 0x04 is
+  the script's "missile", its result connected to nothing. The PC's frames (`40 80 ..` outputs, `50 90 0D`) are ignored.
 - **HID board (`HID\Vid_0471&Pid_485e`).** The dongle and the guns' vibration, behind an
   encrypted feature-report protocol (the executable's driver: session key, MAC). The payload
   replaces the driver's device object instead: the boards' init (`0x415CA0`, "Init Dongle
@@ -9819,8 +10017,14 @@ profile takes Wine's `winhttp`, the game unmodified.
 - **Input report.** 16 bytes after the report id 0: `AA`; byte 1 the operator's buttons (bit 2
   test, 1 service, 0 reset); byte 2 each gun's buttons (P1 / P2 bits: 7 / 6 coin, 5 / 4 big
   button, 3 / 2 trigger, also the start, 1 / 0 emergency stop); byte 3 bits 7 / 6 the change
-  of weapon (the pump); per gun three bytes (P1 5..7, P2 8..10): x's low byte, y's low byte,
+  of weapon (the pump), bits 5-4 the way the steering wheel turns (1, 2), byte 4 its speed; per gun three bytes (P1 5..7, P2 8..10): x's low byte, y's low byte,
   x's high nibble (bits 4..7) and y's (bits 0..3). The game counts a coin on each press.
+- **Steering wheel.** The prompts to turn left or right (`game_quickly_interact`: one turn in
+  0.33 to 2 s, three the other way fail; `game_delay_interact`: 20 or 40 turns in 4 s, decaying)
+  count speed * `WHEEL_VALUE_BILI` (0.001) turns each 7 ms in the direction asked. Which of the
+  ways 1 and 2 is left comes from the game's `config/config_cehua.txt` (`WHEEL_L_WAY`,
+  `WHEEL_R_WAY`: the dump's are swapped), read by the payload. Natives `left right`, either
+  player's left / right (issue #57).
 - **Guns.** 12 bits, 0..4095 from the picture's bottom left (y up), mapped by the game through
   its calibration `Assets/config/game/excel_data/jiaoqiang.csv` (the dump's: a cabinet's
   guns): the profile's file, every corner at 0 / 4095, the aim unchanged. The game draws its
@@ -9833,7 +10037,7 @@ profile takes Wine's `winhttp`, the game unmodified.
   `Assets/config/game/excel_data/data_info.csv`, beside the bookkeeping): set at start from
   `WAL_UNIS_FREEPLAY` (default on, a profile option), the rest of the file kept.
 - **Play.** The trigger starts a game, the other gun's trigger joins. Natives `trigger big
-  change coin stop` (each gun), `test service reset` (the operator's).
+  change coin stop` (each gun), `left right` (the wheel), `test service reset` (the operator's).
 - **3.0.2** (`night-hunter-after-dark-chapter-ii-3-0-2`). The same executable and board code,
   four missions (scenes 1, 3, 5, 6: Ice Castle, Misty Swamp, Lost Trails, Mission 4; 2.0.6
   has two: its scenes 2 and 4 are unfinished, no level data). The game plays the first
@@ -12111,6 +12315,21 @@ that reads the cabinets' count at its start, before the others have joined, also
   loads (`link::hook_module_when_loaded`, its `GetProcAddress` of the PC's cards' functions too:
   else it bound every card of the PC). Verified with two instances: "2-PLAYERS CAN COMPETE" in
   the attract, the start pressed together: the head-to-head rule, YOU 0-0 RIVAL, the rival marked,
+### 6.7b Common vsync option (`WAL_VSYNC`)
+
+`WAL_VSYNC=1` (`defaults.yaml`: `0`, as the game asks), native Windows only: each frame shown on
+a refresh of the screen, without tearing (issue #47). payload-common's `vsync.rs` sets the
+interval of the DXGI presents (`dxgi_size.rs`: 1, the tearing flag removed), of the Direct3D
+9 and full screen Direct3D 8 devices (`screenshot.rs`: 1; a windowed Direct3D 8 device takes none,
+the desktop's compositor shows it; the frame limit always paces windowed devices of both) and of the OpenGL contexts (`gl_fps.rs`). On a screen at
+the frame limit's rate (60 Hz) the screen paces the game and the limit is off (both at once drift
+against each other and drop frames); on another (120, 144, 165 Hz) the limit stays, each frame
+shown on the next refresh (a frame every 2 refreshes at 120 Hz came unevenly on Windows). The
+frames are counted: too fast (vsync off in the graphics driver), the limit paces them again. Not DirectDraw games, nor the split screen (its compositor presents).
+The Linux loader's games: `[Display] VSYNC` of its configuration (its `graphics/vsync.c`, the
+same rules with its `FPS_TARGET`). `force`: under Wine too, for tests. The Windows GUI shows it
+in every game's Common options (`config::VSYNC_ENV`).
+
   the same clock.
 * **D1GP Arcade** (typex, `d1gplink.rs`): Microsoft's DirectPlay, 2 cabinets, UDP 55555, the
   client finding the host by a broadcast. Alone the profile's patches keep its link task from
@@ -12595,7 +12814,7 @@ Games status, one row per game id (`<gameid>.windowsloader` in the dump, a Linux
 | `mario-kart-arcade-gp-dx` | Mario Kart Arcade GP DX (Namco ES3) | namcoes3 | works (user: 100%); NamCam through the payload's Media Foundation camera (webcam / placeholder); cabinet link across PCs | cabinet link across PCs (§6.8, 1.18.16; 1.10: PCB-ID in the test menu); version-aware dongle skip (v1.10.22 and v1.18.16), offline router/network bypass, 61-slot IPC compatibility object, Namco ES3 JVS steering and pedals, test-menu settings saved on F:/G: game drives, fullscreen DXVK; force feedback from the game's steering-force float (1.18 offsets implemented; physical wheel output unverified) |
 | `point-blank-x` | Point Blank X | namcoes3 | works (headless tests: coins, start, aim and shots, operator menu), 2 guns | `PBX100-2-NA-MPR0-A63.exe` (Unity 5.1, Mono, §6.3c): `Plugins/bnusio.dll` replaced (USIO switches and coins, gun board), loaded by wal-loader at the entry point; profile `Setting.ini` (`CONTROLLER 0`); real keyboard/mouse filtered; cabinet serial in the registry; the game's own crosshairs shown; BepInEx (`winhttp.dll`) hidden |
 | `mach-storm` | Mach Storm | namcoes3 | works (user: 100%) | `ACE7_WIN_10.exe` (Direct3D 9, 32-bit): `bngrw.dll` payload loaded by wal-loader at the entry point, selected by the build; JVS on COM3 (flight layout: control lever, throttle lever, machine gun, missile, third button), device errors and extra serial device checks patched, dome lookup texture replaced by a flat screen map, saves next to the executable, borderless window fitted on the screen, XInput and real keyboard/mouse filtered |
-| `lost-land-adventure` | Lost Land Adventure | namcoes3 | works (user: 100%), 2 guns; test menu behind the game: alt-tab | `RSLauncher.exe` + UE3 game (64-bit, §6.3c): the payload replaces both `hasp_windows_x64_106993.dll` (dongle serial for both checks), JVS on COM3, Banapass reader on COM4 (no card), NEC projector on COM1, the gun camera on COM2 with the crosshair mapping inverted, the dumps' flat screen patch, English patch through JPN, F:/G: save drives |
+| `lost-land-adventure` | Lost Land Adventure | namcoes3 | works (user: 100%), 2 guns; test menu | `RSLauncher.exe` + UE3 game (64-bit, §6.3c): the payload replaces both `hasp_windows_x64_106993.dll` (dongle serial for both checks), JVS on COM3, Banapass reader on COM4 (no card), NEC projector on COM1, the gun camera on COM2 with the crosshair mapping inverted, the dumps' flat screen patch, English patch through JPN, F:/G: save drives |
 | `time-crisis-5` | Time Crisis 5 | namcoes3 | works (user: 100%; headless tests: coins, pedals, aim and shots, tutorial, operator menu), 1 gun | `RSLauncher.exe` + UE3 game (64-bit, §6.3c): the payload replaces both `hasp_windows_x64_105293.dll` (HASP and USB key serials), Banapass reader on COM4 (no card), NEC projector on COM1, the USIO board on USB (WinUSB), the gun board on COM1 with the calibration inverted, borderless full-screen game window, F:/G: save drives |
 | `tekken-7` | Tekken 7 | namcoes3 | works (user: 100%, online with Banapass cards), 1 player per cabinet | UE4 v1.12 (64-bit, §6.3c): the payload as the game's `xinput1_3.dll`, boot patches, the Namco JVS board on COM3, in-process AMCUS, Banapass reader on COM4, built-in graphene game server, saves in the dump's `Saved`, 1920x1080; no cabinet link |
 | `tekken-7-fated-retribution` | Tekken 7 Fated Retribution | namcoes3 | works (user: 100%, online with Banapass cards), 1 player per cabinet | as `tekken-7` (§6.3c): `xinput1_3.dll` payload, the Fated Retribution boot patches, Namco JVS on COM3, newer IAuth, Banapass, graphene server, saves in the dump's `Saved` |

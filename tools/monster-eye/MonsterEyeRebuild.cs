@@ -474,12 +474,15 @@ public static partial class MonsterEyeRebuild
                 {
                     // Material: name, the sky stand-in shader, keywords, render queue, the six faces
                     // (generated, in this file), no float, _Tint grey (RenderFX/Skybox's default);
-                    // `sky:<back>,<down>,<front>,<left>,<right>,<up>`: textures of this file
-                    var own = c[3].Length > 4 ? c[3].Substring(4).Split(',').Select(int.Parse).ToArray() : null;
+                    // `sky:<back>,<down>,<front>,<left>,<right>,<up>[*<r>,<g>,<b>]`: textures of this
+                    // file, and another _Tint (0.5 shows them as they are)
+                    var look = c[3].Split('*');
+                    var tint = look.Length > 1 ? Floats(look[1]) : new[] { 0.5f, 0.5f, 0.5f };
+                    var own = look[0].Length > 4 ? look[0].Substring(4).Split(',').Select(int.Parse).ToArray() : null;
                     var w = new Writer().Str(c[4].Length > 0 ? c[4] : "Lost sky").Int(0).Int((int)sky).Int(0).Int(-1).Int(faces.Length);
                     for (int f = 0; f < faces.Length; f++)
                         w.Str("_" + char.ToUpper(faces[f][0]) + faces[f].Substring(1) + "Tex").Int(0).Int(own != null ? own[f] : (int)(sky - 1 - f)).Float(1).Float(1).Float(0).Float(0);
-                    var data = w.Int(0).Int(1).Str("_Tint").Float(0.5f).Float(0.5f).Float(0.5f).Float(0.5f).Bytes();
+                    var data = w.Int(0).Int(1).Str("_Tint").Float(tint[0]).Float(tint[1]).Float(tint[2]).Float(0.5f).Bytes();
                     file.Objects.Add(new SerializedFile.Obj { PathId = id, TypeId = MaterialClass, ClassId = MaterialClass, Data = data });
                     skyMaterials++;
                 }
@@ -809,12 +812,12 @@ public static partial class MonsterEyeRebuild
     /// The rows of lost-clips.tsv written as AnimationClips into their encrypted asset files'
     /// stand-ins (beside LostFiles()' objects, before RecoveredObjects()): a lost cut's monsters
     /// then walk the paths reconstructed from the cabinet's video instead of failing to start.
-    static void LostClips(string folder, string table)
+    static void LostClips(string folder, string table, string only = null)
     {
         if (!File.Exists(table))
             return;
         var rows = File.ReadAllLines(table).Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('\t'));
-        foreach (var group in rows.GroupBy(c => c[0]))
+        foreach (var group in rows.GroupBy(c => c[0]).Where(g => only == null || g.Key == only))
         {
             string path = Path.Combine(folder, group.Key);
             SerializedFile file = null;
@@ -833,6 +836,7 @@ public static partial class MonsterEyeRebuild
                     : c[3].StartsWith("copy:")
                     ? ScaledClip(folder, c[3].Substring(5), c[2], c.Length > 4 ? c[4] : "")
                     : c[3].StartsWith("gait:") ? GaitClip(folder, c[3].Substring(5), c[2])
+                    : c[3].StartsWith("swim:") ? SwimClip(folder, c[3].Substring(5), c[2], c.Length > 4 ? c[4] : "")
                     : c[3].StartsWith("mended:") ? MendedClip(group.Key, id, long.Parse(c[3].Substring(7)), c[2], c.Length > 4 ? c[4] : "")
                     : c[3].Contains(" && ") ? PathClips(file, c[2], c[3], c.Length > 4 ? c[4] : "")
                     : PathClip(file, c[2], c[3], c.Length > 4 ? c[4] : "");
@@ -951,9 +955,33 @@ public static partial class MonsterEyeRebuild
             throw new InvalidDataException(name + ": a copied clip keeps its source's events");
         // "^<bone>=x,y,z,w" at the end, repeated: that bone (the last part of its path) held at
         // this local rotation (Cut13's boss: its hands planted on the two roofs, its head and jaw)
+        // "^<file.tsv" instead: those bones' whole rotation curves from a table beside this one
+        // (stage5-chase.tsv: `<bone><TAB><time>:x,y,z,w; ...`; `<bone><TAB>x,y,z`: its place,
+        // constant; `<bone><TAB><time>:x,y,z; ...`: its place, moving)
+        // "^<file.tsv:<motion>": only the lines under that table's `[<motion>]` (stage5-roof.tsv)
         var held = new Dictionary<string, float[]>();
+        var placed = new Dictionary<string, float[]>();
         int caret = spec.IndexOf('^');
-        if (caret >= 0)
+        if (caret >= 0 && spec[caret + 1] == '<')
+        {
+            var table = spec.Substring(caret + 2).Split(':');
+            string motion = null;
+            bool found = table.Length == 1;
+            foreach (var l in File.ReadAllLines(Path.Combine(ToolDir, table[0])).Where(x => x.Length > 0 && x[0] != '#'))
+            {
+                if (l[0] == '[') { motion = l.Trim('[', ']'); found |= table.Length > 1 && motion == table[1]; continue; }
+                if (table.Length > 1 && motion != table[1]) continue;
+                var kv = l.Split('\t');
+                if (kv[1].IndexOf(':') < 0) placed.Add(kv[0], Floats(kv[1]));
+                else if (Floats(kv[1].Split(';')[0].Split(':')[1]).Length == 3)
+                    placed.Add(kv[0], kv[1].Split(';').SelectMany(k => { int at = k.IndexOf(':'); return new[] { F(k.Substring(0, at)) }.Concat(Floats(k.Substring(at + 1))); }).ToArray());
+                else held.Add(kv[0], kv[1].Split(';').SelectMany(k => { int at = k.IndexOf(':'); return new[] { F(k.Substring(0, at)) }.Concat(Floats(k.Substring(at + 1))); }).ToArray());
+            }
+            if (!found)
+                throw new InvalidDataException(spec.Substring(caret + 2) + ": no such motion");
+            spec = spec.Substring(0, caret);
+        }
+        else if (caret >= 0)
         {
             foreach (var h in spec.Substring(caret + 1).Split('^'))
             {
@@ -1006,7 +1034,7 @@ public static partial class MonsterEyeRebuild
         }
         var data = copy.Skip(body).ToArray();
         if (held.Count > 0)
-            data = HoldBones(data, held, name);
+            data = HoldBones(data, held, name, placed);
         if (place != null)
             data = PlaceRoot(data, "@Root", place);
         if (window != null)
@@ -1017,13 +1045,127 @@ public static partial class MonsterEyeRebuild
         return new Writer().Str(name).Raw(data).Bytes();
     }
 
-    /// Some bones' rotation curves made constant (two keys over the curve's own time).
-    static byte[] HoldBones(byte[] d, Dictionary<string, float[]> held, string name)
+    /// A hero's clip of another cut swum on the spot, for a cut whose game code moves the hero
+    /// (SwimController): `<file>:<path id>~<from>,<to>,<speed>,<times>|<pelvis path>|x,y,z,w,<px>,<py>,<pz>|<followers>|<away>`.
+    /// The window is played there and back `times` times, the pelvis held at that rotation and
+    /// place; the top objects of `followers` (the hair) keep their place against the pelvis,
+    /// those of `away` (the gun) are put out of sight.
+    static byte[] SwimClip(string folder, string spec, string name, string events)
+    {
+        if (events.Trim().Length > 0)
+            throw new InvalidDataException(name + ": a copied clip keeps its source's events");
+        string[] part = spec.Split('|');
+        int tilde = part[0].IndexOf('~');
+        float scale;
+        var d = ReadableObject(folder, part[0].Substring(0, tilde) + "*1", AnimationClipClass, out scale);
+        float[] w = Floats(part[0].Substring(tilde + 1)), held = Floats(part[2]).Take(4).ToArray(), place = Floats(part[2]).Skip(4).ToArray();
+        string pelvis = part[1];
+        var followers = part[3].Split(',');
+        var away = part[4].Split(',');
+        d = d.Skip(4 + (BitConverter.ToInt32(d, 0) + 3) / 4 * 4).ToArray();
+        List<byte[]> rots, poss; int rest;
+        ClipCurves(d, out rots, out poss, out rest);
+        Func<List<byte[]>, int, string, float, float[]> at = (list, floats, path, t) =>
+        {
+            var e = list.Single(c => CurvePath(c, floats) == path);
+            int n = BitConverter.ToInt32(e, 0), i = 0, values = (floats - 1) / 3;
+            while (i < n - 1 && BitConverter.ToSingle(e, 4 + i * floats * 4) < t) i++;
+            int a = Math.Max(0, i - 1);
+            float ta = BitConverter.ToSingle(e, 4 + a * floats * 4), tb = BitConverter.ToSingle(e, 4 + i * floats * 4);
+            float u = tb > ta ? Math.Max(0, Math.Min(1, (t - ta) / (tb - ta))) : 1;
+            var v = Enumerable.Range(1, values).Select(f => BitConverter.ToSingle(e, 4 + (a * floats + f) * 4) * (1 - u) + BitConverter.ToSingle(e, 4 + (i * floats + f) * 4) * u).ToArray();
+            if (values == 4) { float l = (float)Math.Sqrt(v.Sum(x => x * x)); v = v.Select(x => x / l).ToArray(); }
+            return v;
+        };
+        Func<float[], float[], float[]> mul = (a, b) => new[] {
+            a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1], a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+            a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2] };
+        Func<float[], float[], float[]> turn = (q, v) => mul(mul(q, new[] { v[0], v[1], v[2], 0f }), new[] { -q[0], -q[1], -q[2], q[3] }).Take(3).ToArray();
+        var chain = pelvis.Split('/').Select((x, i) => string.Join("/", pelvis.Split('/').Take(i + 1))).ToArray();
+        // the source's times, 30 a second of the copy
+        float half = (w[1] - w[0]) / w[2];
+        int steps = (int)Math.Round(half * 30), count = 2 * steps * (int)w[3] + 1;
+        Func<int, float> source = k => { int r = k % (2 * steps); return w[0] + (w[1] - w[0]) * (r <= steps ? r : 2 * steps - r) / steps; };
+        Func<string, bool, int, float[]> value = (path, rotation, k) =>
+        {
+            float t = source(k);
+            if (chain.Contains(path))
+                return rotation ? path == pelvis ? held : new[] { 0f, 0f, 0f, 1f } : path == pelvis ? place : new float[3];
+            if (away.Contains(path))
+                return rotation ? new[] { 0f, 0f, 0f, 1f } : new[] { 0f, -100f, 0f };
+            var v = rotation ? at(rots, 13, path, t) : at(poss, 10, path, t);
+            if (!followers.Contains(path))
+                return v;
+            var pp = new float[3]; var pq = new[] { 0f, 0f, 0f, 1f };
+            foreach (string c in chain)
+            {
+                pp = turn(pq, at(poss, 10, c, t)).Zip(pp, (x, y) => x + y).ToArray();
+                pq = mul(pq, at(rots, 13, c, t));
+            }
+            var back = mul(held, new[] { -pq[0], -pq[1], -pq[2], pq[3] });
+            return rotation ? mul(back, v) : turn(back, v.Zip(pp, (x, y) => x - y).ToArray()).Zip(place, (x, y) => x + y).ToArray();
+        };
+        Func<byte[], int, byte[]> curve = (e, floats) =>
+        {
+            string path = CurvePath(e, floats);
+            var v = Enumerable.Range(0, count).Select(k => value(path, floats == 13, k)).ToArray();
+            for (int k = 1; k < count && floats == 13; k++)
+                if (v[k].Zip(v[k - 1], (x, y) => x * y).Sum() < 0) v[k] = v[k].Select(x => -x).ToArray();
+            var o = new Writer().Int(count);
+            for (int k = 0; k < count; k++)
+            {
+                o.Float(k / 30f);
+                foreach (float x in v[k]) o.Float(x);
+                int a = Math.Max(0, k - 1), b = Math.Min(count - 1, k + 1);
+                for (int side = 0; side < 2; side++)
+                    for (int f = 0; f < v[k].Length; f++) o.Float((v[b][f] - v[a][f]) * 30 / (b - a));
+            }
+            return o.Raw(e.Skip(4 + BitConverter.ToInt32(e, 0) * floats * 4).ToArray()).Bytes();
+        };
+        return new Writer().Str(name).Raw(JoinClip(d, rots.Select(e => curve(e, 13)).ToList(), poss.Select(e => curve(e, 10)).ToList(), rest)).Bytes();
+    }
+
+    /// Some bones' rotation curves made constant (four values: two keys over the curve's own
+    /// time) or replaced (time and rotation, repeated: straight between the keys).
+    static byte[] HoldBones(byte[] d, Dictionary<string, float[]> held, string name, Dictionary<string, float[]> placed)
     {
         List<byte[]> rots, poss;
         int rest;
         ClipCurves(d, out rots, out poss, out rest);
-        var left = new HashSet<string>(held.Keys);
+        var left = new HashSet<string>(placed.Keys);
+        for (int i = 0; i < poss.Count; i++)
+        {
+            string path = CurvePath(poss[i], 10), bone = path.Substring(path.LastIndexOf('/') + 1);
+            float[] v;
+            if (!placed.TryGetValue(bone, out v))
+                continue;
+            left.Remove(bone);
+            if (v.Length > 3)
+            {
+                int count = v.Length / 4;
+                var m = new Writer().Int(count);
+                Func<int, int, float> slope = (k, f) => k < 0 || k + 1 >= count ? 0 : (v[4 * k + 4 + f] - v[4 * k + f]) / (v[4 * k + 4] - v[4 * k]);
+                for (int k = 0; k < count; k++)
+                {
+                    for (int f = 0; f < 4; f++) m.Float(v[4 * k + f]);
+                    for (int f = 1; f < 4; f++) m.Float(slope(k - 1, f));
+                    for (int f = 1; f < 4; f++) m.Float(slope(k, f));
+                }
+                poss[i] = m.Raw(poss[i].Skip(4 + BitConverter.ToInt32(poss[i], 0) * 40).ToArray()).Bytes();
+                continue;
+            }
+            var w = new Writer().Int(2);
+            foreach (float t in new[] { BitConverter.ToSingle(poss[i], 4), CurveEnd(poss[i], 10) })
+            {
+                w.Float(t);
+                foreach (float x in v) w.Float(x);
+                for (int z = 0; z < 6; z++) w.Float(0);
+            }
+            poss[i] = w.Raw(poss[i].Skip(4 + BitConverter.ToInt32(poss[i], 0) * 40).ToArray()).Bytes();
+        }
+        if (left.Count > 0)
+            throw new InvalidDataException(name + ": no position curve of " + string.Join(", ", left));
+        left = new HashSet<string>(held.Keys);
         for (int i = 0; i < rots.Count; i++)
         {
             string path = CurvePath(rots[i], 13), bone = path.Substring(path.LastIndexOf('/') + 1);
@@ -1032,7 +1174,22 @@ public static partial class MonsterEyeRebuild
                 continue;
             left.Remove(bone);
             int keys = BitConverter.ToInt32(rots[i], 0);
-            var w = new Writer().Int(2);
+            Writer w;
+            if (q.Length > 4)
+            {
+                int count = q.Length / 5;
+                w = new Writer().Int(count);
+                Func<int, int, float> slope = (k, f) => k < 0 || k + 1 >= count ? 0 : (q[5 * k + 5 + f] - q[5 * k + f]) / (q[5 * k + 5] - q[5 * k]);
+                for (int k = 0; k < count; k++)
+                {
+                    for (int f = 0; f < 5; f++) w.Float(q[5 * k + f]);
+                    for (int f = 1; f < 5; f++) w.Float(slope(k - 1, f));
+                    for (int f = 1; f < 5; f++) w.Float(slope(k, f));
+                }
+                rots[i] = w.Raw(rots[i].Skip(4 + keys * 52).ToArray()).Bytes();
+                continue;
+            }
+            w = new Writer().Int(2);
             foreach (float t in new[] { BitConverter.ToSingle(rots[i], 4), CurveEnd(rots[i], 13) })
             {
                 w.Float(t);
@@ -1497,6 +1654,9 @@ public static partial class MonsterEyeRebuild
             }
             // the other files' references, in the fields that hold them
             if (o.ClassId == 114) External(d, 12, source, file, fileName);                    // m_Script
+            // ParticleSystemRenderer: its materials (game object, flags, lightmap tiling, then them)
+            if (o.ClassId == 199)
+                for (int k = 0; k < BitConverter.ToInt32(d, 28); k++) External(d, 32 + 8 * k, source, file, fileName);
             if (o.ClassId == 137)
                 for (int at = 8; at + 8 <= d.Length; at += 4)
                 {
@@ -1508,6 +1668,46 @@ public static partial class MonsterEyeRebuild
             file.Objects.Add(new SerializedFile.Obj { PathId = pair.Value, TypeId = o.TypeId, ClassId = o.ClassId, Data = d });
         }
         Console.WriteLine("{0}:{1} {2}: {3} objects of {4}", fileName, id, name, ids.Count, spec);
+    }
+
+    /// placed-objects.tsv: objects missing from a readable level, copies of the game's own put in it
+    /// (a file already done is done again).
+    static void PlaceObjects(string folder, string table)
+    {
+        foreach (var group in File.ReadAllLines(table).Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('\t')).GroupBy(c => c[0]))
+        {
+            string path = Path.Combine(folder, group.Key);
+            var file = SerializedFile.Read(path);
+            file.DataAlign = 16;
+            foreach (var c in group)
+            {
+                int id = int.Parse(c[1]);
+                file.Objects.RemoveAll(o => o.PathId == id || o.PathId >= 3000000 + id * 1000 && o.PathId < 3000000 + (id + 1) * 1000);
+                CopyPrefab(folder, file, group.Key, id, c[2], c[6]);
+                // the root's Transform: its place, no father
+                int transform = BitConverter.ToInt32(file.Objects.Single(o => o.PathId == id).Data, 12);
+                byte[] t = file.Objects.Single(o => o.PathId == transform).Data;
+                var place = Floats(c[4]).Concat(Floats(c[3])).ToArray();
+                for (int k = 0; k < 7; k++) Array.Copy(BitConverter.GetBytes(place[k]), 0, t, 8 + 4 * k, 4);
+                Array.Copy(new byte[8], 0, t, 52 + 8 * BitConverter.ToInt32(t, 48), 8);
+                foreach (string change in c[5].Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var f = change.Split('@', '=');
+                    foreach (var o in file.Objects.Where(o => (o.PathId == id || o.PathId >= 3000000 + id * 1000 && o.PathId < 3000000 + (id + 1) * 1000) && o.ClassId == int.Parse(f[0])))
+                    {
+                        if (f[1] == "material")
+                        {
+                            var m = f[2].Split(':');
+                            Array.Copy(BitConverter.GetBytes(External(file, m[0])), 0, o.Data, 32, 4);
+                            Array.Copy(BitConverter.GetBytes(int.Parse(m[1])), 0, o.Data, 36, 4);
+                        }
+                        else Array.Copy(f[2].StartsWith("0x") ? BitConverter.GetBytes(Convert.ToUInt32(f[2], 16)) : BitConverter.GetBytes(F(f[2])), 0, o.Data, int.Parse(f[1]), 4);
+                    }
+                }
+            }
+            file.Objects.Sort((a, b) => a.PathId.CompareTo(b.PathId));
+            Replace(path, p => File.WriteAllBytes(p, file.Write()));
+        }
     }
 
     static void External(byte[] d, int at, SerializedFile source, SerializedFile file, string fileName)
@@ -2654,6 +2854,19 @@ public static partial class MonsterEyeRebuild
             return DotTexture(name);
         if (standIn == "smoke")
             return SmokeTexture(name);
+        if (standIn == "haze")
+        {
+            // a wide puff with no edge: many of them, each faint, make an even haze
+            const int size = 128;
+            var pixels = new byte[size * size * 4];
+            for (int i = 0; i < size * size; i++)
+            {
+                double x = (i % size + 0.5) / size * 2 - 1, y = (i / size + 0.5) / size * 2 - 1, r = Math.Max(0, 1 - x * x - y * y);
+                pixels[i * 4] = pixels[i * 4 + 1] = pixels[i * 4 + 2] = 255;
+                pixels[i * 4 + 3] = (byte)Math.Round(255 * r * r);
+            }
+            return Texture(name, size, pixels, 0);
+        }
         if (standIn.StartsWith("outfit:"))
             return OutfitTexture(folder, standIn.Substring(7), name);
         if (standIn.StartsWith("movie:"))
@@ -3370,7 +3583,8 @@ public static partial class MonsterEyeRebuild
 
     /// patches.tsv: bytes of readable objects rewritten where the game's own data softlocks it
     /// (file, path id, offset in the object, old bytes, new bytes, hex): each old must be there,
-    /// a rerun finds the new ones and leaves them.
+    /// a rerun finds the new ones and leaves them. A path id `*<class>` (offset `*`): the bytes
+    /// wherever they are in every object of that class (a level's renderers given another material).
     static void Patches(string folder, string table)
     {
         if (!File.Exists(table))
@@ -3385,9 +3599,24 @@ public static partial class MonsterEyeRebuild
             int changed = 0;
             foreach (var c in group)
             {
+                byte[] old = hex(c[3]), now = hex(c[4]);
+                if (c[1][0] == '*')
+                {
+                    int ofClass = int.Parse(c[1].Substring(1)), found = 0;
+                    foreach (var o in file.Objects.Where(o => o.ClassId == ofClass))
+                        for (int k = 0; k + old.Length <= o.Data.Length; k += 4)
+                        {
+                            if (now.Select((v, i) => o.Data[k + i] == v).All(x => x)) found++;
+                            if (!old.Select((v, i) => o.Data[k + i] == v).All(x => x)) continue;
+                            Array.Copy(now, 0, o.Data, k, now.Length);
+                            found++; changed++;
+                        }
+                    if (found == 0 && file.UserInfo != StandInMarker)
+                        throw new InvalidDataException(group.Key + ":" + c[1] + ": no such bytes");
+                    continue;
+                }
                 long id = long.Parse(c[1]);
                 int at = int.Parse(c[2]);
-                byte[] old = hex(c[3]), now = hex(c[4]);
                 var obj = file.Objects.SingleOrDefault(o => o.PathId == id);
                 // a file of stand-ins (built without the partial decode): its object not there
                 if (obj == null && file.UserInfo == StandInMarker)
@@ -3454,6 +3683,63 @@ public static partial class MonsterEyeRebuild
             return DumpFace(args[1], args[2], args[3]);
         if (args.Length == 5 && args[0] == "--bones")
             return DumpBones(args[1], args[2], args[3], long.Parse(args[4]));
+        // one asset file's clips written again in a folder already rebuilt (a changed path)
+        if (args.Length == 4 && args[0] == "--clips")
+        {
+            ToolDir = args[2]; DataDir = Path.Combine(args[1], "MonsterEye_Data");
+            LostClips(DataDir, Path.Combine(ToolDir, "lost-clips.tsv"), args[3]);
+            return 0;
+        }
+        // likewise its interface atlases (lost-objects.tsv's `atlas` rows)
+        if (args.Length == 4 && args[0] == "--hud")
+        {
+            ToolDir = args[2]; DataDir = Path.Combine(args[1], "MonsterEye_Data");
+            string path = Path.Combine(DataDir, args[3]);
+            var file = SerializedFile.Read(path);
+            if (file.UserInfo != StandInMarker) throw new InvalidDataException(path + ": readable, not replaced by stand-ins");
+            var rows = File.ReadAllLines(Path.Combine(ToolDir, "lost-objects.tsv")).Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('\t'))
+                .Where(c => c[0] == args[3] && c[2] == "atlas").ToList();
+            // the hurt pictures' shader, a row of its own
+            foreach (var c in File.ReadAllLines(Path.Combine(ToolDir, "lost-objects.tsv")).Select(l => l.Split('\t')))
+                if (c[0] == args[3] && c[1] == "100010")
+                {
+                    file.Objects.RemoveAll(o => o.PathId == 100010);
+                    string script = string.Join("\n", File.ReadAllLines(Path.Combine(ToolDir, "standins", c[3] + ".shader")).Where(l => !l.TrimStart().StartsWith("//"))).Replace("%NAME%", c[4]) + "\n";
+                    file.Objects.Add(new SerializedFile.Obj { PathId = 100010, TypeId = ShaderClass, ClassId = ShaderClass, Data = new Writer().Str(c[4].Replace("/", " - ")).Str(script).Str("").Int(0).Bool(true).Align().Bytes() });
+                }
+            file.Objects.RemoveAll(o => rows.Any(c => long.Parse(c[1]) == o.PathId) || AtlasObject(o.PathId));
+            Atlases(file, DataDir, args[3], rows, Script(Path.Combine(ToolDir, "monoscripts.tsv"), "UIAtlas"));
+            file.Objects.Sort((a, b) => a.PathId.CompareTo(b.PathId));
+            Replace(path, p => File.WriteAllBytes(p, file.Write()));
+            Console.WriteLine("{0}: {1} atlases", args[3], rows.Count);
+            return 0;
+        }
+        if (args.Length == 3 && args[0] == "--place")
+        {
+            PlaceObjects(Path.Combine(args[1], "MonsterEye_Data"), Path.Combine(args[2], "placed-objects.tsv"));
+            return 0;
+        }
+        if (args.Length == 2 && args[0] == "--hurt")
+            return HurtPreviews(args[1]);
+        // likewise its generated helicopter (the `heli:` meshes and their paint, lost-objects.tsv)
+        if (args.Length == 4 && args[0] == "--heli")
+        {
+            ToolDir = args[2]; DataDir = Path.Combine(args[1], "MonsterEye_Data");
+            string path = Path.Combine(DataDir, args[3]);
+            var file = SerializedFile.Read(path);
+            if (file.UserInfo != StandInMarker) throw new InvalidDataException(path + ": readable, not replaced by stand-ins");
+            int written = 0;
+            foreach (var c in File.ReadAllLines(Path.Combine(ToolDir, "lost-objects.tsv")).Where(l => l.Length > 0 && l[0] != '#').Select(l => l.Split('\t')))
+            {
+                if (c[0] != args[3] || !(c[3].StartsWith("heli:") || c[2] == "texture" && c[4] == "helicopter_d")) continue;
+                file.Objects.Single(o => o.PathId == long.Parse(c[1])).Data = c[2] == "mesh"
+                    ? HelicopterMesh(DataDir, c[3].Substring(5), long.Parse(c[1]), c[4]) : StandInTexture(DataDir, c[3], c[4]);
+                written++;
+            }
+            Replace(path, p => File.WriteAllBytes(p, file.Write()));
+            Console.WriteLine("{0}: {1} helicopter objects", args[3], written);
+            return 0;
+        }
         if (args.Length != 6 && args.Length != 8)
         {
             Console.Error.WriteLine("usage: MonsterEyeRebuild <game folder> <monoscripts.tsv> <shaders folder> <lost-objects.tsv> <standins folder> <damaged-objects.tsv> [<recovered-objects.tsv> <partials folder>]");
@@ -3481,6 +3767,7 @@ public static partial class MonsterEyeRebuild
         Lightmaps(data);
         LightmapIndexes(data);
         Patches(data, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[3])), "patches.tsv"));
+        PlaceObjects(data, Path.Combine(Path.GetDirectoryName(Path.GetFullPath(args[3])), "placed-objects.tsv"));
         return 0;
     }
 }

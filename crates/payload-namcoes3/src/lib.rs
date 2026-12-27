@@ -119,6 +119,7 @@ pub extern "system" fn DllMain(_module: HINSTANCE, reason: u32, _reserved: *mut 
         return 1;
     }
     if reason == DLL_PROCESS_ATTACH {
+        exvs2::pre_start();
         wal_payload_common::start("namcoes3");
         let exe = std::env::current_exe().ok().and_then(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()));
         let exe = exe.unwrap_or_default();

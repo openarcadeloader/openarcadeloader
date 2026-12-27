@@ -225,6 +225,8 @@ static ASPECT: Mutex<Option<(u32, u32)>> = Mutex::new(None);
 static SOURCE: Mutex<Option<[i32; 4]>> = Mutex::new(None);
 /// `WAL_D3D9_MAX_FPS`: minimum time between two presents.
 static FRAME_PERIOD: Mutex<Option<Duration>> = Mutex::new(None);
+/// `WAL_VSYNC`: the device's presents wait for the screen (a full screen one).
+static VSYNC_DEVICE: AtomicBool = AtomicBool::new(false);
 /// The device's window (hDeviceWindow, else the focus window): `Present` with a null window
 /// draws to it.
 static DEVICE_WINDOW: AtomicUsize = AtomicUsize::new(0);
@@ -378,7 +380,7 @@ pub fn init() {
     let secs = std::env::var("WAL_SCREENSHOT").ok().and_then(|v| v.parse::<f64>().ok());
     if let Some(secs) = secs {
         let dir = std::env::var("WAL_SCREENSHOT_DIR").unwrap_or_else(|_| ".".into());
-        *STATE.lock().unwrap() = Some(State { interval: Duration::from_secs_f64(secs.max(0.5)), last: None, count: 0, dir });
+        *STATE.lock().unwrap() = Some(State { interval: Duration::from_secs_f64(secs.max(0.05)), last: None, count: 0, dir });
     }
     let query_fix = std::env::var("WAL_D3D9_QUERY_FIX").is_ok_and(|v| v == "1");
     QUERY_FIX.store(query_fix, Ordering::Relaxed);
@@ -882,6 +884,8 @@ unsafe extern "system" fn present_ex(dev: P, src: P, dst: P, window: P, dirty: P
         unsafe { maybe_capture(dev) };
     }
     let orig: unsafe extern "system" fn(P, P, P, P, P, u32) -> HRESULT = unsafe { std::mem::transmute(ORIG_PRESENT_EX.load(Ordering::Relaxed)) };
+    // D3DPRESENT_FORCEIMMEDIATE
+    let flags = if crate::vsync::on() { flags & !0x100 } else { flags };
     if let Some(chain) = composed {
         return unsafe { present_overlay(dev, chain) };
     }
@@ -1113,6 +1117,16 @@ unsafe fn override_size_at(params: P, windowed_index: usize) {
     }
     if !windowed && WINDOWED_FALLBACK.load(Ordering::Relaxed) {
         unsafe { make_windowed(params, windowed_index) };
+    }
+    if crate::vsync::on() {
+        // PresentationInterval, every refresh. A windowed Direct3D 8 device takes none
+        // (D3DERR_INVALIDCALL), a Direct3D 9 one does not wait for it on Windows (200 frames per
+        // second at 120 Hz): the desktop's compositor shows them, the frame limit paces them
+        let fullscreen = unsafe { *p.add(windowed_index) } == 0;
+        if fullscreen || windowed_index != d3d8::WINDOWED {
+            unsafe { *p.add(windowed_index + 5) = crate::vsync::INTERVAL };
+        }
+        VSYNC_DEVICE.store(fullscreen, Ordering::Relaxed);
     }
 }
 
@@ -1806,6 +1820,12 @@ unsafe fn maybe_capture(dev: P) {
 fn pace_present() {
     static NEXT: Mutex<Option<Instant>> = Mutex::new(None);
     let Some(period) = *FRAME_PERIOD.lock().unwrap() else { return };
+    // paced by the screen (`WAL_VSYNC`)
+    if VSYNC_DEVICE.load(Ordering::Relaxed)
+        && crate::vsync::paces(1, device_window(), period)
+    {
+        return;
+    }
     let mut next = NEXT.lock().unwrap();
     let now = Instant::now();
     if let Some(deadline) = *next {

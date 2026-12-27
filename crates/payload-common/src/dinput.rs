@@ -299,7 +299,6 @@ pub fn set_mouse_buttons(buttons: fn() -> u8) {
 unsafe extern "system" fn keyboard_state(this: P, size: u32, data: *mut u8) -> i32 {
     let mut keys = [0u8; 256];
     if std::ptr::eq(this.cast_const().cast(), &KEYBOARD_DEVICE)
-        && KEYS_BUFFERED.load(std::sync::atomic::Ordering::Relaxed)
         && let Some(fill) = KEYBOARD.get()
     {
         fill(&mut keys);
@@ -759,6 +758,33 @@ pub fn init() {
     if pads.is_none() && board.is_none() && wheel.is_none() && !std::env::var("WAL_DINPUT_DISABLE").is_ok_and(|v| v.trim() == "1") {
         return;
     }
+    // The hooks once: init runs twice in some payloads (payload-common's start, then the game's
+    // own: Mario Kart). Hooked again over a later hook of the same function (the volume's
+    // CoCreateInstance, which calls ours), that one became our original: each called the other
+    // endlessly, Mario Kart hung on a black screen at its first COM object (issue #49).
+    static HOOKED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !HOOKED.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        unsafe { hook_game() };
+    }
+    if let Some(count) = pads {
+        pads::init(count);
+        return;
+    }
+    match (board, wheel) {
+        (Some(name), _) => {
+            board::init(name);
+            log!("dinput: fake DirectInput with a board");
+        }
+        (None, Some(name)) => {
+            wheel::init(name);
+            log!("dinput: fake DirectInput with a wheel");
+        }
+        (None, None) => log!("dinput: disabled (fake DirectInput without devices)"),
+    }
+}
+
+/// The DirectInput creation functions of the game's modules are the fake ones ([`init`], once).
+unsafe fn hook_game() {
     unsafe {
         // the executable and the DLLs of its folder (Justice League: Heroes United's engine,
         // ElementalEngine.dll, imports DirectInput)
@@ -783,27 +809,11 @@ pub fn init() {
             log!("dinput: the game's later DLLs too");
         }
         // games loading DirectInput at run time (Ford Racing: LoadLibrary("dinput8.dll"))
-        // init runs once per hooked module set (Mario Kart: twice): a second hook returns our
-        // own function, which must not become the original (endless recursion).
+        // (a slot already ours must not become the original: endless recursion)
         let ours = get_proc_address as *const () as usize;
         if let Some(o) = iat::hook("kernel32.dll", "GetProcAddress", ours).filter(|&o| o != ours) {
             ORIG_GET_PROC_ADDRESS.store(o, std::sync::atomic::Ordering::Relaxed);
         }
-    }
-    if let Some(count) = pads {
-        pads::init(count);
-        return;
-    }
-    match (board, wheel) {
-        (Some(name), _) => {
-            board::init(name);
-            log!("dinput: fake DirectInput with a board");
-        }
-        (None, Some(name)) => {
-            wheel::init(name);
-            log!("dinput: fake DirectInput with a wheel");
-        }
-        (None, None) => log!("dinput: disabled (fake DirectInput without devices)"),
     }
 }
 
@@ -2655,5 +2665,26 @@ mod pads {
         v[11] = set_data_format as *const ();
         v[15] = get_device_info as *const ();
         VTable(v)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The system keyboard's `GetDeviceState` gives the payload's keys without
+    /// [`buffered_keyboard`], which is for the buffered events only (Contra: Evolution, issue #61).
+    #[test]
+    fn keyboard_states_without_buffered_events() {
+        const DIK_RETURN: usize = 0x1c;
+        set_keyboard(|keys| keys[DIK_RETURN] = 0x80);
+        let device = std::ptr::addr_of!(KEYBOARD_DEVICE).cast_mut().cast();
+        let mut state = [0u8; 256];
+        assert_eq!(unsafe { keyboard_state(device, 256, state.as_mut_ptr()) }, DI_OK);
+        assert_eq!(state[DIK_RETURN], 0x80);
+        assert_eq!(state.iter().filter(|&&k| k != 0).count(), 1);
+        let mut count = 8;
+        assert_eq!(unsafe { keyboard_data(device, 20, std::ptr::null_mut(), &mut count, 0) }, DI_OK);
+        assert_eq!(count, 0, "no buffered events");
     }
 }

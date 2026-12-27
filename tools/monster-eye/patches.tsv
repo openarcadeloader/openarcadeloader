@@ -15,6 +15,18 @@ level4	9218	8	010101ff0000803f	000101ff0000803f	Chinatown (Stage 1-1), cut 04: T
 level4	9215	8	010101ff0000803f	000101ff0000803f	Chinatown (Stage 1-1), cut 04: Temp/crash_Cube02, a placeholder cube the scorpion throws (default white material; none in the cabinet's video): not drawn
 level4	9214	8	010101ff0000803f	000101ff0000803f	Chinatown (Stage 1-1), cut 04: Temp/crash_Cube03, a placeholder cube the scorpion throws (default white material; none in the cabinet's video): not drawn
 level4	9212	8	010101ff0000803f	000101ff0000803f	Chinatown (Stage 1-1), cut 04: Temp/crash_Cube04, a placeholder cube the scorpion throws (default white material; none in the cabinet's video): not drawn
+sharedassets57.assets	11	12	02000000b4000000	02000000ad000000	Stage 3's train (s3_train): its lost shader's stand-in (sharedassets2:180) has no normal map: the flat car's floor mirrored the sun as one white sheet (cut 08); the same with the normal map and an alpha cut-off (sharedassets2:173, the game's own compiled), its cut-off 0: nothing cut
+sharedassets57.assets	11	436	0000803f0000803f0000803f0000803f	3333733f85eb813f3333833f0000803f	the same, its _Color: the floor neutral grey as in the cabinet's video, not violet
+sharedassets57.assets	11	584	d82d7c3ed82d7c3ed82d7c3e0000803f	ac1c5a3eb072683e1f856b3e0000803f	the same, its _SpecColor: the floor neutral grey as in the cabinet's video, not violet, and less of the sun's glare
+level67	1025	32	0900000003000000	02000000ba0b0000	Stage 3 cut 08: the crash's dust (EF_Smoke_04, five 10 m puffs then a brown cloud): its texture is lost, the faint stand-in shared with the fires' smoke cannot be seen -> sharedassets2:3002, a dust material of its own (lost-objects.tsv)
+level54	1732	52	0400000017000000	04000000f8030000	Stage 1-2's cafe deck and ending: their own bright sky (sharedassets27:1016) for Sunny1, RenderSettings
+level54	1971	104	0400000017000000	04000000f8030000	Stage 1-2's cafe deck and ending: their own bright sky (sharedassets27:1016) for Sunny1, the trigger that sets it on entering the scene
+level55	222	52	0600000017000000	06000000f8030000	Stage 1-2's cafe deck and ending: their own bright sky (sharedassets27:1016) for Sunny1, RenderSettings
+level55	237	104	0600000017000000	06000000f8030000	Stage 1-2's cafe deck and ending: their own bright sky (sharedassets27:1016) for Sunny1, the trigger that sets it on entering the scene
+level97	*199	*	0700000007000000	0700000074040000	Stage 4-1's collapsed hall: its blue haze seen (sharedassets26:1140)
+level97	*23	*	070000002c000000	0700000075040000	Stage 4-1's planter bushes: finer leaves (sharedassets26:1141)
+level98	*23	*	070000002c000000	0700000075040000	Stage 4-1's planter bushes: finer leaves (sharedassets26:1141)
+level99	*23	*	010000002c000000	0100000075040000	Stage 4-1's planter bushes: finer leaves (sharedassets26:1141)
 sharedassets54.assets	36	84	0a00000020000000	040000009e000000	Stage 1-2's aquarium hall, Aqu_4in1_001 (the fountain basin, the windows' pillars, the benches, the arches, the tunnel's floor): nearly all reflection (reflectivity 0.89), its lost cube's dark stand-in (sharedassets15:32) left it black; the floor's own readable cube ReBirth (sharedassets3:158, a bright room) makes it white as in the cabinet's video and the hall's own baked cube (sharedassets31:152)
 sharedassets54.assets	54	88	030000009b010000	040000009e000000	the same for bottom_pylon_d (the fountain's top ring): its cube sharedassets2:411 is lost too
 sharedassets54.assets	62	80	030000009b010000	040000009e000000	the same for m_plaque (the dolphin sign on the basin; sharedassets2:411)
@@ -68,3 +80,11 @@ resources.assets	4160	332	0000803f0000803f0000803f	3333733f6666863f9a99993f	the 
 resources.assets	4160	352	3333b33f	9a99d93f	the same, the monster layer
 resources.assets	4160	368	0000803f0000803f0000803f	3333733f6666863f9a99993f	the same, the monster layer
 sharedassets99.assets	3	84	030000009a010000	0c000000af040000	Stage 4-1's hall: the roof glass's own reflection (lost-objects.tsv, sharedassets26:1199)
+level112	7623	56	0000803f	cdcc4c3e	Cut13 T14_righthandWPbroken: the camera change to the end (cam 29) blends 0.2 s, not 1 s (slowed down with the game it lasted 3 s, over the whole scream; cam 29 starts where the hand camera ends)
+level112	7901	56	0000803f	cdcc4c3e	the same, T07_goDown
+level120	9226	32	0000c040	00006040	Stage 5 from the helicopter chase to the end (Scene03): the sun light at 6 burnt the walls it meets (the brick house and the pale tower beside the rooftop fight) and the monster's hand to white; the cabinet video shows tan bricks with their joints. 3.5
+level112	5655	24	027bdbc2eba69841a8512143	0d0faac25bb7d3400542bc42	Cut13 Ef_S5_Cut13_MouthFire: at the monster's mouth when it roars in the left phase (the lost clips had it elsewhere)
+level112	3146	24	027bdbc2eba69841a8512143	5a2bd3c260a6014234ebd842	the same in the right phase, MouthFire2
+level112	4445	24	0ad830c2a70a31429128b9c2	d33100c2fb6a6642e3cc14c3	the same on straight arms, MouthFire3
+level112	3844	24	053324c2306e30428b58aac2	d6cde5c1eacd7742d77d04c3	Cut13 Ef_S5_Cut13_HeatDistort 1 (the scream's heat distortion and radial blur): at the monster's head
+level112	7884	64	0000d041	6666ba41	Cut13 T20a_bossleftloop: the left phase loops from 23.3 s of path 34, not 26 (camera 27 starts 2.7 s earlier on it: no approach shot in the video)

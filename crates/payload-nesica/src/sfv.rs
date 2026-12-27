@@ -95,9 +95,54 @@ pub(crate) fn init() {
     input_filter::init(exe, |_| false);
     title_pack();
     culture();
+    window_settings();
     crate::sfv_english::init(exe);
     free_play(exe);
     log!("sfv: I/O board emulated");
+}
+
+/// Native Windows: the dump's `Patch` folder, `C:\\Patch` in the launcher's `WAL_DIRS`, at the
+/// root of the game's own drive too, where the game looks for it (`E:\\Patch` for a game on E:),
+/// and without a drive (`\\Patch`). Not when the dump has no deliveries: the drive's own folder is
+/// kept. Called before the payload's start, which reads `WAL_DIRS`.
+pub(crate) fn patch_on_game_drive() {
+    if wal_payload_common::registry::under_wine() {
+        return;
+    }
+    let mut buf = [0u16; 260];
+    let n = unsafe { windows_sys::Win32::System::LibraryLoader::GetModuleFileNameW(std::ptr::null_mut(), buf.as_mut_ptr(), buf.len() as u32) } as usize;
+    let dirs = std::env::var("WAL_DIRS").unwrap_or_default();
+    let Some((target, dirs)) = patch_dirs(&dirs, &String::from_utf16_lossy(&buf[..n])) else { return };
+    if std::path::Path::new(&target).join("patch.pak").exists() {
+        // SAFETY: the payload's start, before the game's threads
+        unsafe { std::env::set_var("WAL_DIRS", dirs) };
+    }
+}
+
+/// `C:\\Patch`'s folder in `WAL_DIRS`, and `WAL_DIRS` with it on the drive of `exe` too.
+fn patch_dirs(dirs: &str, exe: &str) -> Option<(String, String)> {
+    let target = dirs.split('|').find_map(|entry| {
+        let (folder, path) = entry.split_once('=')?;
+        folder.eq_ignore_ascii_case("C:\\Patch").then(|| path.to_string())
+    })?;
+    let mut out = format!("{dirs}|\\Patch={target}");
+    if let Some(drive) = exe.get(..2).filter(|d| d.ends_with(':') && !d.eq_ignore_ascii_case("C:")) {
+        out.push_str(&format!("|{drive}\\Patch={target}"));
+    }
+    Some((target, out))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn patch_folder_on_the_game_drive() {
+        let dirs = "C:\\Patch=E:\\SFV\\Patch";
+        let on = |exe| super::patch_dirs(dirs, exe).unwrap().1;
+        assert_eq!(on("E:\\data\\g.exe"), format!("{dirs}|\\Patch=E:\\SFV\\Patch|E:\\Patch=E:\\SFV\\Patch"));
+        assert_eq!(on("C:\\data\\g.exe"), format!("{dirs}|\\Patch=E:\\SFV\\Patch"));
+        assert_eq!(on("\\\\mount\\z\\g.exe"), format!("{dirs}|\\Patch=E:\\SFV\\Patch"));
+        assert!(super::patch_dirs("", "E:\\g.exe").is_none());
+    }
 }
 
 /// The NESiCAxLive deliveries, mounted from the executable's drive's root: `\\Patch\\patch.pak`,
@@ -111,7 +156,7 @@ fn title_pack() {
     let drive = exe.get(..2).unwrap_or("C:");
     for pak in ["patch.pak", "TitlePlate.pak"] {
         let path = format!("{drive}\\Patch\\{pak}");
-        if !std::path::Path::new(&path).exists() {
+        if !std::path::Path::new(&wal_payload_common::drive::redirected(&path)).exists() {
             log!("sfv: {path} missing: the dump's Patch folder (NESiCAxLive deliveries) is needed, the game will stop");
         }
     }
@@ -187,6 +232,24 @@ fn culture() {
     let _ = std::fs::create_dir_all(&dir);
     match std::fs::write(&path, out) {
         Ok(()) => log!("sfv: culture ja written to {path}"),
+        Err(e) => log!("sfv: {path}: {e}"),
+    }
+}
+
+/// Native Windows: the saved `GameUserSettings.ini` removed, each start as the first one. The
+/// first start saves the cabinet's 1280x720 window; with it the next one makes a second game
+/// window while the loading screen draws, and the game's main thread and its loading thread wait
+/// for the renderer for ever, before the I/O board is opened: black screen, no input (issue
+/// #58). The game writes the file by itself, the cabinet has no menu for it.
+fn window_settings() {
+    if wal_payload_common::registry::under_wine() {
+        return;
+    }
+    let Ok(local) = std::env::var("LOCALAPPDATA") else { return };
+    let path = format!("{local}\\StreetFighterV\\Saved\\Config\\WindowsNoEditor\\GameUserSettings.ini");
+    match std::fs::remove_file(&path) {
+        Ok(()) => log!("sfv: the last start's window settings removed ({path})"),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => log!("sfv: {path}: {e}"),
     }
 }

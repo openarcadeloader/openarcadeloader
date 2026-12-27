@@ -9,6 +9,8 @@
 //!   (default 100): the steering motor's centering spring (by speed), the vibration off the road
 //! - `WAL_VFW_CODECS`, `WAL_VFW_READ_FIX`: the movies' WMV9 codec, Wine's AVIStreamRead sizes
 //! - `WAL_PATCHES`: game code patches `<rva>:<hex bytes>,...`
+//! - `WAL_WAHLAP_WIN_BONUS`: `1`: a free race for the winner (Storm Racer G), by the patches of
+//!   `WAL_WAHLAP_WIN_BONUS_PATCHES`. On in its profile.
 //!
 //! Native inputs for `native_map`: the board's button bits `btn1 start coin btn4 btn5 up down
 //! boost btn10` (`coin`: its coin switch), its coin counter `coin_counter`, and the game's own PC keys `key_enter key_space

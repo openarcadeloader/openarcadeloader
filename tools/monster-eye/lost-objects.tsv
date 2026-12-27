@@ -245,7 +245,7 @@ sharedassets103.assets	3	material	shaded:1010:1004:8C8C8C:0.5	Doctor_hair	lost m
 sharedassets103.assets	4	material	shaded:1011:1003:8C8C8C:0.5	Doctor_body	lost material of 20 SkinnedMeshRenderer (the Doctor's coat, legs and face, Stage 5's ending): the characters' lit shader (surface-fill), Doctor_diffuse's stand-in
 sharedassets103.assets	5	material	invisible		lost material of 5 SkinnedMeshRenderer
 sharedassets103.assets	6	material	lit:1001@0.55	helicopter	lost material of the red rescue helicopter (29 SkinnedMeshRenderers, all helicopter parts: body helic01 1, rotors helic01 and helic01 2): lit, its generated atlas 1001 (grey 0.55, the readable character materials' tint)
-sharedassets103.assets	1001	texture	uv:64:B81E1E;0,0,0.1,1=4A4A50;0.4,0,0.5,1=DCD8D0;0.5,0,0.75,1=5A5A60;0.75,0,1,1=262628	helicopter_d	the helicopter's paint (no texture survives): the cabinet video's red where the generated meshes' UVs are below u 0.5, the rotor blades' grey (0.5-0.75), the skids' and mast's near black (0.75-1)
+sharedassets103.assets	1001	texture	uv:64:B81E1E;0,0,0.1,1=A81C1C;0.1,0,0.15,1=4E4334;0.15,0,0.2,1=38A8F0;0.2,0,0.25,1=70121A;0.3,0,0.35,1=08080A;0.35,0,0.4,1=C8D8C8;0.4,0,0.5,1=DCD8D0;0.5,0,0.75,1=5A5A60;0.75,0,1,1=262628	helicopter_d	the helicopter's paint (no texture survives): the cabinet video's red where the generated meshes' UVs are below u 0.5, the rotor blades' grey (0.5-0.75), the skids' and mast's near black (0.75-1)
 sharedassets103.assets	1002	texture	color:1A222C	helicopter_glass_d	the helicopter's windows: dark blue-grey
 sharedassets103.assets	1010	shader	surface-cutout-fill	Transparent/Cutout/Hair	name from mainData's ScriptMapper; 10 materials use it
 sharedassets103.assets	1011	shader	surface-fill	MonsterEye/Character	the Doctor's body and face: as the heroes'
@@ -262,7 +262,7 @@ sharedassets113.assets	2	material	invisible		lost material of 13 ParticleSystemR
 sharedassets113.assets	3	material	invisible		lost material of 8 ParticleSystemRenderer
 sharedassets113.assets	4	material	invisible		lost material of 6 ParticleSystemRenderer
 sharedassets113.assets	5	material	lit:1001@0.55	helicopter	lost material of 4 SkinnedMeshRenderers: Cut13's helicopters' bodies and main rotors (Path5_13_Helicopter_03/04, the tank's): as sharedassets103:6
-sharedassets113.assets	1001	texture	uv:64:B81E1E;0,0,0.1,1=4A4A50;0.4,0,0.5,1=DCD8D0;0.5,0,0.75,1=5A5A60;0.75,0,1,1=262628	helicopter_d	as sharedassets103:1001, for material 5
+sharedassets113.assets	1001	texture	uv:64:B81E1E;0,0,0.1,1=A81C1C;0.1,0,0.15,1=4E4334;0.15,0,0.2,1=38A8F0;0.2,0,0.25,1=70121A;0.3,0,0.35,1=08080A;0.35,0,0.4,1=C8D8C8;0.4,0,0.5,1=DCD8D0;0.5,0,0.75,1=5A5A60;0.75,0,1,1=262628	helicopter_d	as sharedassets103:1001, for material 5
 sharedassets113.assets	6	material	lit:1002@0.8	b_4in1_facades	lost material of 34 MeshRenderers: the walls of four Adam City buildings (part0 of b418, b419: Stage 5 Cut01's street, only their windows drew, seen through; b429, b429a, b429b, b430: the red-brick buildings round the car park and Cut05-18), a 4-in-1 facade atlas (one quadrant each); lit, the sibling atlas b_4in1_008_01_diffuse (its red brick bottom left, b429's quadrant), grey 0.8
 sharedassets113.assets	1002	texture	partial:partial-of:sharedassets27.assets:24	b_4in1_facades	the facades' atlas: b_4in1_008_01_diffuse as rebuilt from the partial decode (sharedassets27:24)
 sharedassets113.assets	15	mesh	moved:sharedassets120.assets:91:0,0,0:x90	BrokenwallD	lost wall rubble mesh of the car park and the roofs of Cut13's block (Wreckage material, invisible): a flat piece thin along z (its placements lay z upright, as the readable BrokenwallG's), its readable sibling BrokenwallA (thin along y) turned a quarter; as it was, or as the thick BrokenwallC, it stood on edge: a 15 m wall on Cut13's roof, slabs hanging through Cut04's view
@@ -315,6 +315,7 @@ sharedassets129.assets	60	atlas	hud	Lost atlas 60	NGUI atlas of the "How to Play
 sharedassets129.assets	61	atlas	hud	Lost atlas 61	NGUI atlas of the "How to Play" panel: the fighting poses and their arrow
 sharedassets129.assets	62	atlas	hud	Lost atlas 62	NGUI atlas of the stage results' rank letters and the black backgrounds
 sharedassets130.assets	67	shader	transparent	Lost/sharedassets130.assets 67	its material is the Chinese subtitle shadow, _MainTex only
+sharedassets130.assets	100010	shader	particles-additive	Lost/sharedassets130.assets 100010	not a lost one: the shader of the hurt pictures' light (atlas 134)
 sharedassets130.assets	121	font	DejaVu Sans:bold:80:level129,level130	Lost font 121	the results' score numbers
 sharedassets130.assets	122	font	Noto Sans CJK TC:bold:40:level129,level130,resources.assets	Lost font 122	the cut scenes' skip hint
 sharedassets130.assets	123	atlas	hud	Lost atlas 123	the continue screen: its countdown digits, CONTINUE?, its bands
@@ -322,6 +323,11 @@ sharedassets130.assets	124	atlas	hud	Lost atlas 124	the continue screen's backgr
 sharedassets130.assets	125	atlas	hud	Lost atlas 125	the continue screen's black band
 sharedassets130.assets	126	atlas	hud	Lost atlas 126	the continue screen's stage progress bar and black background
 sharedassets130.assets	127	atlas	hud	Lost atlas 127	NGUI atlas of the energy gauge's flicker on the "How to Play" panel (EnergyReady_)
+sharedassets130.assets	130	atlas	hud	Lost atlas 130	NGUI atlas of the hurt pictures (level129 UIHurtEffect): the broken glass, the bite, claws, scars, whips, stings, slime, the smoke round the screen
+sharedassets130.assets	131	atlas	hud	Lost atlas 131	the hurt pictures: the boss's crossed claws
+sharedassets130.assets	132	atlas	hud	Lost atlas 132	the hurt pictures: the electric shock's lightning
+sharedassets130.assets	133	atlas	hud	Lost atlas 133	the hurt pictures: the sting's and the electric shock's veins
+sharedassets130.assets	134	atlas	hud	Lost atlas 134	the hurt pictures' light, added to the screen
 sharedassets130.assets	136	atlas	hud	Lost atlas 136	NGUI atlas of the warning before a quick-time event (level129 UIAttention): its triangle, Button Event / Motion Event / Get Ready
 sharedassets130.assets	138	atlas	hud	Lost atlas 138	the stage results: stage titles, label and value plates, event ranks
 sharedassets130.assets	141	atlas	hud	Lost atlas 141	NGUI atlas of the "How to Play" panel: the weapon box
@@ -401,6 +407,13 @@ sharedassets27.assets	34	texture	sky:front	Sunny1_front	lost face of Sunny1 Skyb
 sharedassets27.assets	58	texture	sky:left	Sunny1_left	lost face of Sunny1 Skybox (the day sky of Stages 1-1, 1-2, 3 and 4-1, grey): a generated sunny sky
 sharedassets27.assets	32	texture	sky:right	Sunny1_right	lost face of Sunny1 Skybox (the day sky of Stages 1-1, 1-2, 3 and 4-1, grey): a generated sunny sky
 sharedassets27.assets	65	texture	sky:up	Sunny1_up	lost face of Sunny1 Skybox (the day sky of Stages 1-1, 1-2, 3 and 4-1, grey): a generated sunny sky
+sharedassets27.assets	1010	texture	mips:sharedassets26.assets:17688504:512x512+12:512:clamp	Cafe_back	Stage 1-2's cafe deck and ending: Sunny3's face (the same sky pack's; the six of Sunny1 are lost), see 1016
+sharedassets27.assets	1011	texture	mips:sharedassets26.assets:43409952:128x128+12:512:clamp	Cafe_down	Stage 1-2's cafe deck and ending: Sunny3's face (the same sky pack's; the six of Sunny1 are lost), see 1016
+sharedassets27.assets	1012	texture	mips:sharedassets26.assets:27764120:512x512+12:512:clamp	Cafe_front	Stage 1-2's cafe deck and ending: Sunny3's face (the same sky pack's; the six of Sunny1 are lost), see 1016
+sharedassets27.assets	1013	texture	mips:sharedassets26.assets:22953952:512x512+12:512:clamp	Cafe_left	Stage 1-2's cafe deck and ending: Sunny3's face (the same sky pack's; the six of Sunny1 are lost), see 1016
+sharedassets27.assets	1014	texture	mips:sharedassets26.assets:43060328:512x512+12:512:clamp	Cafe_right	Stage 1-2's cafe deck and ending: Sunny3's face (the same sky pack's; the six of Sunny1 are lost), see 1016
+sharedassets27.assets	1015	texture	mips:sharedassets26.assets:118304:512x512+12:512:clamp	Cafe_up	Stage 1-2's cafe deck and ending: Sunny3's face (the same sky pack's; the six of Sunny1 are lost), see 1016
+sharedassets27.assets	1016	material	sky:1010,1011,1012,1013,1014,1015*0.75,0.78,0.78	Cafe Skybox	Stage 1-2's cafe deck and ending (patches.tsv: level54, level55), Sunny1's place there: blue with white clouds, bright enough to stay so under the scene's dark colour grading, as in the cabinet's video; Sunny1 itself stays as it is for the other stages
 sharedassets67.assets	2	material	sky	Lost sky	lost skybox of Stage 3's Scene01, Scene03 and Cut06 (the train's start): no skybox, the native Windows driver left old pixels behind the scenery (pixelated, blinking); the generated sunny sky
 sharedassets26.assets	48	material	sky:1130,1131,1132,1133,1134,1135	Sunny3 Skybox	the skybox of Stage_Load and Stage 1-1: its own faces
 sharedassets2.assets	410	cubemap	sharedassets27.assets:185	Lost cube 410	lost reflection cube map of 159 materials (TMD _CubeMap): unbound, the native Windows driver sampled garbage (magenta and green specks on scenery, Linux black); Blurry Cube's copy
@@ -734,6 +747,9 @@ sharedassets27.assets	1204	texture	uv:256:2E5A24;0,0,1,1=grass:24481C/4E8038/30	
 sharedassets24.assets	67	texture	mips:sharedassets24.assets:1614120:1024x1024+12:1024:relief=C8843C/1.2	firework_D	the firecracker crates (Stage 1-1, 307 renderers), their colour lost: painted on their normal map
 sharedassets24.assets	73	texture	color:202020	firework_RGB	their lost gloss map: dull
 sharedassets2.assets	505	prefab	sharedassets3.assets:327	Scorpion_small01_ragdoll	the small scorpions' lost death ragdoll (without it the dead stayed, not hittable, and Cut02 never ended): the readable one without colliders
+sharedassets2.assets	3002	material	particle:3000:3001:B4B4B470	EF_Smoke_04_dust	Stage 3 cut 08's dust as the rocks fall on the track (patches.tsv, level67 1025): thick and grey, then brown, as in the cabinet's video (me2 1499.4-1505 s)
+sharedassets2.assets	3001	texture	sharedassets3.assets:20	smoke1	the dust's texture: the readable smoke1 (a grey puff)
+sharedassets2.assets	3000	shader	sharedassets3.assets:71	Lost/sharedassets2.assets 3000	the dust's shader: Hunter's readable Particle Add +10 (sharedassets3:71, EF_Smoke_04's own)
 sharedassets27.assets	86	mesh	carved:sharedassets27.assets:57985200:1110008	stage1-1_s1_g003_railings	Chinatown (Stage 1-1): the square's and the chase's shape, from the partial
 sharedassets27.assets	92	mesh	gate:sharedassets27.assets:60040544:2826332:0.18:-0.416,1.985,8.47,0.25,9.135,16.38,15.2,0.6:-0.416,1.74,12.68,0.19,13.94,8.5,7.3,0.55:post=-0.416,-5.56,0.42,9.4,11.4:post=-0.416,-4.48,0.42,9.4,11.4:post=-0.416,4.84,0.42,9.4,11.4:post=-0.416,5.92,0.42,9.4,11.4	archway_large	Chinatown (Stage 1-1): the square's gate, the partial's parts mended, its two tiled roofs laid new (MonsterEyeGate.cs)
 sharedassets27.assets	93	mesh	carved:sharedassets27.assets:62866880:89144	s1_g002	Chinatown (Stage 1-1): the square's and the chase's shape, from the partial
@@ -773,6 +789,10 @@ sharedassets27.assets	81	texture	color:303030	lost_S_81	Chinatown (Stage 1-1): l
 sharedassets27.assets	66	texture	color:303030	lost_S_66	Chinatown (Stage 1-1): lost specular map: low (a null map reads white: full reflection)
 sharedassets27.assets	62	texture	color:000000	lost_E_62	Chinatown (Stage 1-1): lost emission map: none (null draws white)
 sharedassets27.assets	72	texture	color:000000	lost_E_72	Chinatown (Stage 1-1): lost emission map: none (null draws white)
+sharedassets26.assets	1140	material	particle:1101:1143:B8B8B8B8	EF_Smoke_06	Stage 4-1, the collapsed hall: its blue haze (12 Ef_SmokeScene03blue, blue by their own colours; material 7, lost, elsewhere left invisible), on a puff without an edge (1143): its own opacity is 5 %, the stand-in smoke did not show (patches.tsv, level97)
+sharedassets26.assets	1142	texture	leaves:1024:0C1408/7C8E48:8/0.45;0.484,0.475,0.751,0.742;0.75,0.479,1,0.739;0,0.482,0.478,0.989	L4_Tree_Diffuse	Stage 4-1's planter bushes: 64 with leaves half the size and darker between them, as in the cabinet's video
+sharedassets26.assets	1141	material	shaded:334:1142:5E6A50:0.5	L4_Tree	Stage 4-1's planter bushes (material 44 there, patches.tsv: level97-99); 44 stays Chinatown's vines'
+sharedassets26.assets	1143	texture	haze	EF_Smoke_06	the puff of Stage 4-1's blue haze (1140)
 sharedassets2.assets	130	mesh	crowd:sharedassets31.assets:27:4~0.973,2~1.054,14~0.933,16~1.167,9~0.798,8,10~1.054,11~1.179,12~0.833,17,18,5~0.798,0,-1,13,-1,-1,-1,3~1.179,1~1.054,15~1.167,6~0.833,7,19,20,-1,-1,-1,-1	Npc_f03	a visitor's lost mesh (Stage 1-2's opening, Chinatown's opening): the readable woman on its bones, its own limb lengths
 sharedassets2.assets	3126	texture	outfit:sharedassets31.assets:22:25,18,428,300=9CB4D0;25,300,428,341=9CB4D0;478,52,615,390=^C89838;640,20,910,360=^C89838;870,485,1002,855=D8A030;708,668,810,975=D8A030;92,560,340,772=34527E;25,341,428,490=9CB4D0;490,455,700,590=9CB4D0;430,850,670,992=2A2C34;430,700,670,850=2A2C34;40,798,285,998=34527E	Npc_f03	a visitor's lost clothes: light blue jacket, jeans, dark boots in the cabinet's video
 sharedassets2.assets	132	mesh	crowd:sharedassets31.assets:27:4,8,9,5,2,15~1.017,19,20,16~1.017,17,18,3,6~0.892,1,7,0,14,11,10,12~0.892,13	Npc_f08	a visitor's lost mesh (Stage 1-2's opening, Chinatown's opening): the readable woman on its bones, its own limb lengths
