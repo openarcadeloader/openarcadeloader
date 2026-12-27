@@ -18,7 +18,7 @@
 //!
 //! The master controller is a lever with 15 positions: emergency brake, brakes B8 to B1,
 //! neutral, power P1 to P5. `power` / `brake` move it one position, `neutral` / `emergency`
-//! jump there, and the right stick steps it too. `WAL_DENSHA_LEVER_AXIS` follows an axis
+//! jump there, and the right stick steps it too. The grip button is held by itself with any power. `WAL_DENSHA_LEVER_AXIS` follows an axis
 //! instead: `zuiki` (a ZUIKI MasCon, its own notches), or `ly`, `-ry`... (travel shared evenly).
 //!
 //! Natives for `WAL_MAP`: `power brake neutral emergency horn horn2 grip select enter test
@@ -119,6 +119,15 @@ const REPEAT: Duration = Duration::from_millis(130);
 const PUSH: i16 = 16000;
 /// A trigger pulled beyond its rest.
 const TOUCHED: i16 = 4000;
+/// The grip button under the thumb, and a power trigger just off its rest.
+const GRIP: u32 = 1 << 4;
+const GRIPPING: i16 = 1000;
+
+/// The game leaves a station only with the grip button held while the lever is pulled: held for
+/// the player with any power, and as soon as the trigger moves (before the lever leaves neutral).
+fn holds_grip(position: usize, power: i16) -> bool {
+    position > NEUTRAL || power > GRIPPING
+}
 
 struct Lever {
     position: usize,
@@ -631,6 +640,9 @@ fn switches() -> (u32, bool) {
         }
     }
     bits |= SENSORS[lever.position];
+    if holds_grip(lever.position, stick.axis(Axis::Accel)) {
+        bits |= GRIP;
+    }
     // the pedals are up when their bit is set
     bits |= 0x60 & !pedals;
     if coin {
@@ -839,6 +851,14 @@ mod tests {
         assert_eq!(lever.position, 0);
         lever.spring(0, 0, false);
         assert_eq!(lever.position, NEUTRAL);
+    }
+
+    #[test]
+    fn power_holds_the_grip() {
+        assert!(!holds_grip(NEUTRAL, 0));
+        assert!(holds_grip(NEUTRAL, 2000));
+        assert!(holds_grip(NEUTRAL + 1, 0));
+        assert!(!holds_grip(NEUTRAL - 4, 0));
     }
 
     #[test]

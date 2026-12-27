@@ -1376,7 +1376,8 @@ Profile `nesica/densha-de-go`, `WAL_NESICA_GAME=densha` (`densha.rs`), `payload_
   hooked and its functions are the payload's (switches, coin counter, the card reader). The
   master controller's 15 positions are a 4-bit Gray code.
 * **Lever**: up / down (or the right stick) step it, repeating while held. The triggers are two
-  sprung pedals (R2: P1-P5, L2: B1-B8), neutral once let go. `WAL_DENSHA_LEVER_AXIS=zuiki` reads
+  sprung pedals (R2: P1-P5, L2: B1-B8), neutral once let go. The grip button is held by itself with any
+  power (the game leaves a station only with it held while the lever is pulled). `WAL_DENSHA_LEVER_AXIS=zuiki` reads
   a ZUIKI MasCon's own notches (not tried on one), `ry` / `-ry` share an axis evenly.
 * **Screens**: the game draws one 3840x2160 picture (left, front, right views and the touch
   panel). Its window keeps that size (shrunk to the monitor the screens were cut off); the
