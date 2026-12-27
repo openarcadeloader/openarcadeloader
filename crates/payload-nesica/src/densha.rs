@@ -49,7 +49,7 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     GetClientRect, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId,
-    SetCursorPos,
+    SM_CXSCREEN, SM_CYSCREEN, SetCursorPos,
 };
 
 pub(crate) fn detected() -> bool {
@@ -236,6 +236,16 @@ static GET_PROC_ADDRESS: AtomicUsize = AtomicUsize::new(0);
 /// The handle the game gets for its board library.
 const LIBRARY: usize = 0x4447_0000;
 
+/// Before the window hooks read the profile's window size: for a chosen resolution the window at
+/// its picture's size, or the screen's when the picture is smaller (stretched to fill it).
+pub(crate) fn window_size() {
+    if let Some((w, h)) = std::env::var("WAL_DENSHA_RESOLUTION").ok().as_deref().and_then(picture_size) {
+        let (sw, sh) = unsafe { (GetSystemMetrics(SM_CXSCREEN) as u32, GetSystemMetrics(SM_CYSCREEN) as u32) };
+        let size = if w <= sw && h <= sh { "screen".into() } else { format!("{w}x{h}") };
+        unsafe { std::env::set_var("WAL_WINDOW_SIZE", size) };
+    }
+}
+
 pub(crate) fn init() {
     MAP.get_or_init(|| ButtonMap::new(NATIVES, DEFAULT_MAP));
     let exe = unsafe { GetModuleHandleW(std::ptr::null()) } as usize;
@@ -257,12 +267,144 @@ pub(crate) fn init() {
             None => log!("densha: {name} not imported: the I/O board library is not replaced"),
         }
     }
+    if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(std::path::Path::parent) {
+        // only for free play, which needs them: the cabinet's choice screen stays without it
+        if std::env::var("WAL_DENSHA_FREEPLAY").is_ok_and(|v| v.trim() == "1") {
+            settings(dir, "DefaultGame.ini", one_pc);
+        }
+        if let Some(size) = std::env::var("WAL_DENSHA_RESOLUTION").ok().as_deref().and_then(picture_size) {
+            settings(dir, "DefaultGameUserSettings.ini", |ini| picture_settings(ini, size));
+        }
+        free_play(dir);
+    }
     screens(exe);
     log!("densha: I/O board emulated");
     // the game reads a PC keyboard of its own (UseKeyboardDevice): only the board plays
     input_filter::init(exe, |_| false);
     // the touch panel is the mouse's
     input_filter::keep_clicks(click_place);
+}
+
+/// The game reads `name` of its `Config` folder changed by `change`: a copy in the loader's
+/// folder, the dump's file staying as it is.
+fn settings(exe_dir: &std::path::Path, name: &str, change: impl Fn(&str) -> String) {
+    let Ok(ini) = std::path::absolute(exe_dir.join("../../Config").join(name)) else { return };
+    let Some(text) = std::fs::read(&ini).ok().and_then(|b| String::from_utf8(b).ok()) else {
+        log!("densha: {} not read: the game's settings as they are", ini.display());
+        return;
+    };
+    let copy = exe_dir.join("WindowsLoader").join(name);
+    let written = std::fs::create_dir_all(exe_dir.join("WindowsLoader")).and_then(|()| std::fs::write(&copy, change(&text)));
+    match written {
+        Ok(()) => wal_payload_common::drive::redirect_file(&ini.display().to_string(), &copy.display().to_string()),
+        Err(e) => log!("densha: {}: {e}", copy.display()),
+    }
+}
+
+/// `WAL_DENSHA_RESOLUTION` ("1280x720": one screen's size) as the game's picture, its four
+/// screens: twice as wide and high.
+fn picture_size(screen: &str) -> Option<(u32, u32)> {
+    let (w, h) = screen.trim().split_once('x')?;
+    Some((w.parse::<u32>().ok()?.checked_mul(2)?, h.parse::<u32>().ok()?.checked_mul(2)?))
+}
+
+/// `DefaultGameUserSettings.ini` for a picture of `w` x `h`, the window at minus half of it (the
+/// cabinet's screens around the first), as the guide has it.
+fn picture_settings(ini: &str, (w, h): (u32, u32)) -> String {
+    ini.split_inclusive('\n')
+        .map(|line| {
+            let content = line.trim_end_matches(['\r', '\n']);
+            let end = &line[content.len()..];
+            let changed = match content.split_once('=') {
+                Some((key @ ("ResolutionSizeX" | "LastUserConfirmedResolutionSizeX"), _)) => format!("{key}={w}"),
+                Some((key @ ("ResolutionSizeY" | "LastUserConfirmedResolutionSizeY"), _)) => format!("{key}={h}"),
+                Some((key @ "WindowPosX", _)) => format!("{key}=-{}", w / 2),
+                Some((key @ "WindowPosY", _)) => format!("{key}=-{}", h / 2),
+                _ => content.to_string(),
+            };
+            changed + end
+        })
+        .collect()
+}
+
+/// `DefaultGame.ini` with the guide's one-PC settings, every other line as it was.
+fn one_pc(ini: &str) -> String {
+    ini.split_inclusive('\n')
+        .map(|line| {
+            let content = line.trim_end_matches(['\r', '\n']);
+            let end = &line[content.len()..];
+            let changed = match content.split_once('=') {
+                Some((key @ ("EnableGameSwitch" | "EnableMonitorHandling" | "WindowTopmost"), _)) => format!("{key}=False"),
+                // the folder's first backslash doubled, as the guide has it
+                Some((key @ "SaveGamePath", value)) if !value.contains(":\\\\") => format!("{key}={}", value.replacen(":\\", ":\\\\", 1)),
+                _ => content.to_string(),
+            };
+            changed + end
+        })
+        .collect()
+}
+
+/// The game's free play (`WAL_DENSHA_FREEPLAY` 1: on, 0: off), `IsFreeplay` in its hardware
+/// save: set there before the game loads it (its test mode, where a cabinet sets it, does not
+/// open). The folder is `SaveGamePath` of the dump's `DefaultGame.ini`, made when missing. A
+/// game without a save yet writes one on its first run: free play from the next start.
+fn free_play(exe_dir: &std::path::Path) {
+    let Ok(on) = std::env::var("WAL_DENSHA_FREEPLAY").map(|v| v.trim() == "1") else { return };
+    let ini = std::fs::read(exe_dir.join("../../Config/DefaultGame.ini")).unwrap_or_default();
+    let Some(folder) = save_folder(&String::from_utf8_lossy(&ini)) else {
+        log!("densha: free play: no SaveGamePath in DefaultGame.ini");
+        return;
+    };
+    if let Err(e) = std::fs::create_dir_all(&folder) {
+        log!("densha: free play: {folder}: {e}");
+    }
+    for name in ["HardData.sav", "HardData_backup.sav"] {
+        let path = std::path::Path::new(&folder).join(name);
+        let Ok(mut save) = std::fs::read(&path) else {
+            log!("densha: free play: {name} not there yet: from the next start");
+            continue;
+        };
+        if set_free_play(&mut save, on) {
+            match std::fs::write(&path, save) {
+                Ok(()) => log!("densha: free play {} in {name}", if on { "on" } else { "off" }),
+                Err(e) => log!("densha: free play: {name}: {e}"),
+            }
+        }
+    }
+}
+
+/// `SaveGamePath="C:\DDGo\\"`: the folder, its doubled backslashes single.
+fn save_folder(ini: &str) -> Option<String> {
+    let value = ini.lines().find_map(|l| l.trim().strip_prefix("SaveGamePath="))?;
+    let folder = value.trim().trim_matches('"').replace("\\\\", "\\");
+    (!folder.is_empty()).then_some(folder)
+}
+
+/// `IsFreeplay` of a hardware save (UE4.15 `GVAS`) set to `on`; whether the file changed. The
+/// game leaves the property out while it is off.
+fn set_free_play(save: &mut Vec<u8>, on: bool) -> bool {
+    /// A serialized string: its length with the NUL, then the bytes.
+    fn string(s: &str) -> Vec<u8> {
+        [&(s.len() as u32 + 1).to_le_bytes()[..], s.as_bytes(), &[0]].concat()
+    }
+    let find = |save: &[u8], what: &[u8]| save.windows(what.len()).position(|w| w == what);
+    // name, type, size (0), array index (0); then the value and "no property GUID"
+    let tag = [string("IsFreeplay"), string("BoolProperty"), vec![0; 8]].concat();
+    if let Some(at) = find(save, &tag) {
+        return match save.get_mut(at + tag.len()) {
+            Some(value) if *value != u8::from(on) => {
+                *value = u8::from(on);
+                true
+            }
+            _ => false,
+        };
+    }
+    // the first property follows the save's class name
+    let class = b".HardSaveGame_C\0";
+    let Some(at) = find(save, class).filter(|_| on) else { return false };
+    let at = at + class.len();
+    save.splice(at..at, [tag, vec![1, 0]].concat());
+    true
 }
 
 /// The cabinet's four 1920x1080 screens, the quadrants of the game's one picture: the left view
@@ -762,6 +904,39 @@ unsafe extern "C" fn NESiCAReaderGetID(id: *mut c_void) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resolution_of_one_screen() {
+        assert_eq!(picture_size(""), None);
+        let size = picture_size("1280x720").unwrap();
+        assert_eq!(size, (2560, 1440));
+        let ini = "ResolutionSizeX=3840\r\nResolutionSizeY=2160\r\nWindowPosX=-1920\r\nWindowPosY=-1080\r\nVersion=5\r\n";
+        let want = "ResolutionSizeX=2560\r\nResolutionSizeY=1440\r\nWindowPosX=-1280\r\nWindowPosY=-720\r\nVersion=5\r\n";
+        assert_eq!(picture_settings(ini, size), want);
+    }
+
+    #[test]
+    fn one_pc_settings() {
+        let ini = "A=True\r\nEnableGameSwitch=True\r\nSaveGamePath=\"C:\\DDGo\\\\\"\r\nWindowTopmost=True\r\n";
+        let want = "A=True\r\nEnableGameSwitch=False\r\nSaveGamePath=\"C:\\\\DDGo\\\\\"\r\nWindowTopmost=False\r\n";
+        assert_eq!(one_pc(ini), want);
+        assert_eq!(one_pc(want), want);
+    }
+
+    #[test]
+    fn free_play_in_the_hardware_save() {
+        assert_eq!(save_folder("a=1\r\nSaveGamePath=\"C:\\DDGo\\\\\"\r\n").as_deref(), Some("C:\\DDGo\\"));
+        let save = b"GVAS..\0/Game/x/HardSaveGame.HardSaveGame_C\0rest".to_vec();
+        let mut off = save.clone();
+        assert!(!set_free_play(&mut off, false));
+        assert_eq!(off, save);
+        let mut on = save.clone();
+        assert!(set_free_play(&mut on, true));
+        assert!(on.ends_with(b"BoolProperty\0\0\0\0\0\0\0\0\0\x01\0rest"));
+        assert!(!set_free_play(&mut on.clone(), true));
+        assert!(set_free_play(&mut on, false));
+        assert!(on.ends_with(b"\0\0\x00\0rest"));
+    }
 
     #[test]
     fn positions_have_their_own_sensors() {

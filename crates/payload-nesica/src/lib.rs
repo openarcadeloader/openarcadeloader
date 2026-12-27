@@ -112,6 +112,10 @@ pub extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved: *mut c
         return 1;
     }
     if reason == DLL_PROCESS_ATTACH {
+        #[cfg(target_pointer_width = "64")]
+        if densha::detected() {
+            densha::window_size();
+        }
         wal_payload_common::start("nesica");
         patches::apply();
         wal_payload_common::memdiff::start();

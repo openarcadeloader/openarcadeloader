@@ -30,8 +30,21 @@ env:
   WAL_DENSHA_LEVER_AXIS: ""
   # the cabinet's four screens on one monitor: cockpit, arcade, panorama, quad
   WAL_DENSHA_SCREENS: cockpit
+  # the game's free play, written into its hardware save: 1 on, 0 off
+  WAL_DENSHA_FREEPLAY: "0"
+  # one screen's size: 1280x720, 1920x1080, 2560x1440; "" the dump's own
+  WAL_DENSHA_RESOLUTION: ""
 
 options:
+  - title: Credits
+    options:
+      - key: WAL_DENSHA_FREEPLAY
+        label: Free play
+        kind: bool
+        description: >-
+          The game's own free play setting, written into its save file when the game starts.
+          On a first run it applies from the next start. Skips the blue and green choice screen:
+          the reprint cannot be chosen while this is on.
   - title: Screens
     options:
       - key: WAL_DENSHA_SCREENS
@@ -43,6 +56,13 @@ options:
           arcade: the cabinet's own proportions (best on an ultrawide monitor).
           panorama: the three views side by side, the touch panel large below. quad: the
           game's own, the four screens as quarters.
+      - key: WAL_DENSHA_RESOLUTION
+        label: Resolution (each screen)
+        kind: choice
+        choices: ["", 1280x720, 1920x1080, 2560x1440]
+        description: >-
+          The size the game draws each of its four screens at; empty: the dump's own setting
+          (1920x1080). Lower runs faster, higher is sharper.
   - title: Master controller
     options:
       - key: WAL_DENSHA_LEVER_AXIS

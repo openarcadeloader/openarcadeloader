@@ -1379,6 +1379,9 @@ Profile `nesica/densha-de-go`, `WAL_NESICA_GAME=densha` (`densha.rs`), `payload_
   sprung pedals (R2: P1-P5, L2: B1-B8), neutral once let go. The grip button is held by itself with any
   power (the game leaves a station only with it held while the lever is pulled). `WAL_DENSHA_LEVER_AXIS=zuiki` reads
   a ZUIKI MasCon's own notches (should work, from its published values, but untested: we do not have one; reports welcome), `ry` / `-ry` share an axis evenly.
+* **Free play** (`WAL_DENSHA_FREEPLAY`): the game's own setting, `IsFreeplay` written into `HardData.sav` (and its backup) in the `SaveGamePath` folder of `DefaultGame.ini` before the game loads it; the test mode that sets it on a cabinet does not open here.
+* **One-PC settings** (with free play only): the game reads a copy of the dump's `DefaultGame.ini` (in `WindowsLoader`) with the setup guide's `EnableGameSwitch=False` (no choice screen between the game and its reprint), `EnableMonitorHandling=False`, `WindowTopmost=False` and `SaveGamePath`'s first backslash doubled; with the dump's own, free play did not take. The dump's file is not changed.
+* **Resolution** (`WAL_DENSHA_RESOLUTION`, one screen's size): a copy of `DefaultGameUserSettings.ini` with the picture at twice that size.
 * **Screens**: the game draws one 3840x2160 picture (left, front, right views and the touch
   panel). Its window keeps that size (shrunk to the monitor the screens were cut off); the
   present hook composes the screens into the visible part and the window is clipped to the
