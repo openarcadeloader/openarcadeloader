@@ -28,12 +28,8 @@
 //! pointer over the panel, `tap` (the touchpad pressed) clicks it.
 //!
 //! Credits, what this was learned from:
-//! * DDGUltrawide by percentcer (github.com/percentcer/DDGUltrawide, MIT): the cabinet's screen
-//!   sizes and places, the touch panel's matted rows (the `arcade` layout);
 //! * the Train Controller Database by marcriera (traincontrollerdb.marcriera.cat/hardware/zkns001):
 //!   the ZUIKI MasCon's handle values;
-//! * "An Unofficial Guide to setup, tweak, and troubleshoot Densha de GO!!" (created by @mario3216, maintained
-//!   by Crunchynote, Densha de GO!! Unofficial Discord): the cabinet's four screens at 100% scaling.
 
 use std::ffi::{CStr, c_void};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -41,15 +37,20 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use wal_payload_common::mapping::ButtonMap;
+use wal_payload_common::subwindow_d3d11::Screen;
 use wal_payload_common::{iat, input_filter, log, subwindow_d3d11};
 use wal_protocol::Axis;
-use wal_payload_common::subwindow_d3d11::Screen;
 use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
-use windows_sys::Win32::System::Threading::GetCurrentProcessId;
 use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetClientRect, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId, SetCursorPos};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_MOUSE, MOUSEEVENTF_LEFTDOWN, MOUSEEVENTF_LEFTUP, MOUSEINPUT, SendInput,
+};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetClientRect, GetCursorPos, GetForegroundWindow, GetSystemMetrics, GetWindowThreadProcessId,
+    SetCursorPos,
+};
 
 pub(crate) fn detected() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -165,18 +166,26 @@ impl Lever {
             _ => HOLD,
         };
         self.held = Some((power, now + next));
-        self.position = if power { (self.position + 1).min(SENSORS.len() - 1) } else { self.position.saturating_sub(1) };
+        self.position = if power {
+            (self.position + 1).min(SENSORS.len() - 1)
+        } else {
+            self.position.saturating_sub(1)
+        };
     }
 }
 
 /// The ZUIKI one-handle MasCon's handle axis at each position, EB to P5, as its HID report's byte
 /// (traincontrollerdb.marcriera.cat/hardware/zkns001): N in the middle, the steps uneven.
-const ZUIKI: [u8; 15] = [0x00, 0x05, 0x13, 0x20, 0x2E, 0x3C, 0x49, 0x57, 0x65, 0x80, 0x9F, 0xB7, 0xCE, 0xE6, 0xFF];
+const ZUIKI: [u8; 15] = [
+    0x00, 0x05, 0x13, 0x20, 0x2E, 0x3C, 0x49, 0x57, 0x65, 0x80, 0x9F, 0xB7, 0xCE, 0xE6, 0xFF,
+];
 
 /// The ZUIKI's position nearest to its axis as the loader reads it (byte * 257 - 32768).
 fn zuiki_position(value: i16) -> usize {
     let byte = (i32::from(value) + 32768) / 257;
-    (0..ZUIKI.len()).min_by_key(|&i| (i32::from(ZUIKI[i]) - byte).abs()).unwrap_or(NEUTRAL)
+    (0..ZUIKI.len())
+        .min_by_key(|&i| (i32::from(ZUIKI[i]) - byte).abs())
+        .unwrap_or(NEUTRAL)
 }
 
 /// `WAL_DENSHA_LEVER_AXIS`.
@@ -193,7 +202,9 @@ fn lever_axis(value: &str) -> Option<LeverAxis> {
     if value.eq_ignore_ascii_case("zuiki") {
         return Some(LeverAxis::Zuiki);
     }
-    let (name, invert) = value.strip_prefix('-').map_or((value, false), |n| (n, true));
+    let (name, invert) = value
+        .strip_prefix('-')
+        .map_or((value, false), |n| (n, true));
     Axis::from_name(name).map(|a| LeverAxis::Even(a, invert))
 }
 
@@ -264,9 +275,19 @@ fn layout(name: &str, aspect: f32) -> Vec<Screen> {
         "quad" => vec![screen([0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0, 1.0])],
         "panorama" => {
             let t = 1.0 / 3.0;
-            vec![screen(LEFT, [0.0, 0.0, t, t]), screen(FRONT, [t, 0.0, t, t]), screen(RIGHT, [2.0 * t, 0.0, t, t]), screen(PANEL, [t / 2.0, t, 2.0 * t, 2.0 * t])]
+            vec![
+                screen(LEFT, [0.0, 0.0, t, t]),
+                screen(FRONT, [t, 0.0, t, t]),
+                screen(RIGHT, [2.0 * t, 0.0, t, t]),
+                screen(PANEL, [t / 2.0, t, 2.0 * t, 2.0 * t]),
+            ]
         }
-        _ => vec![screen(LEFT, [0.0, 0.125, 0.25, 0.25]), screen(FRONT, [0.25, 0.0, 0.5, 0.5]), screen(RIGHT, [0.75, 0.125, 0.25, 0.25]), screen(PANEL, [0.25, 0.5, 0.5, 0.5])],
+        _ => vec![
+            screen(LEFT, [0.0, 0.125, 0.25, 0.25]),
+            screen(FRONT, [0.25, 0.0, 0.5, 0.5]),
+            screen(RIGHT, [0.75, 0.125, 0.25, 0.25]),
+            screen(PANEL, [0.25, 0.5, 0.5, 0.5]),
+        ],
     }
 }
 
@@ -283,14 +304,20 @@ fn arcade(aspect: f32) -> Vec<Screen> {
     let top = (1.0 - center.1 * k - panel_height) / 2.0;
     let bottom = top + center.1 * k;
     let x = |inches: f32| 0.5 + inches * k / aspect;
-    let forward = |source, left: f32, (w, h): (f32, f32)| Screen { source, place: [x(left), bottom - h * k, w * k / aspect, h * k] };
+    let forward = |source, left: f32, (w, h): (f32, f32)| Screen {
+        source,
+        place: [x(left), bottom - h * k, w * k / aspect, h * k],
+    };
     let half = center.0 / 2.0;
     let panel_width = panel_height * 1920.0 / 822.0 / aspect;
     vec![
         forward(LEFT, -half - gap - side.0, side),
         forward(FRONT, -half, center),
         forward(RIGHT, half + gap, side),
-        Screen { source: [PANEL[0], PANEL[1], PANEL[2], 822.0 / 2160.0], place: [0.5 - panel_width / 2.0, bottom, panel_width, panel_height] },
+        Screen {
+            source: [PANEL[0], PANEL[1], PANEL[2], 822.0 / 2160.0],
+            place: [0.5 - panel_width / 2.0, bottom, panel_width, panel_height],
+        },
     ]
 }
 
@@ -308,11 +335,25 @@ fn screens(exe: usize) {
         layout(name.trim(), aspect)
     });
     subwindow_d3d11::init_screens(places.clone(), pointer);
-    match unsafe { iat::hook_module(exe, "user32.dll", "GetCursorPos", get_cursor_pos as *const () as usize) } {
+    match unsafe {
+        iat::hook_module(
+            exe,
+            "user32.dll",
+            "GetCursorPos",
+            get_cursor_pos as *const () as usize,
+        )
+    } {
         Some(orig) => GET_CURSOR_POS.store(orig, Ordering::Relaxed),
         None => log!("densha: GetCursorPos not imported: no clicks on the rearranged screens"),
     }
-    if let Some(orig) = unsafe { iat::hook_module(exe, "user32.dll", "WindowFromPoint", window_from_point as *const () as usize) } {
+    if let Some(orig) = unsafe {
+        iat::hook_module(
+            exe,
+            "user32.dll",
+            "WindowFromPoint",
+            window_from_point as *const () as usize,
+        )
+    } {
         WINDOW_FROM_POINT.store(orig, Ordering::Relaxed);
     }
 }
@@ -321,16 +362,30 @@ fn screens(exe: usize) {
 /// monitor.
 fn mouse() -> Option<(POINT, (f32, f32), (f32, f32))> {
     let mut at = POINT { x: 0, y: 0 };
-    let mut client = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    let mut client = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
     unsafe {
         let window = GetForegroundWindow();
-        if GetCursorPos(&mut at) == 0 || GetClientRect(window, &mut client) == 0 || client.right < 64 || ScreenToClient(window, &mut at) == 0 {
+        if GetCursorPos(&mut at) == 0
+            || GetClientRect(window, &mut client) == 0
+            || client.right < 64
+            || ScreenToClient(window, &mut at) == 0
+        {
             return None;
         }
     }
     let (w, h) = (client.right as f32, client.bottom as f32);
     // SM_CXSCREEN, SM_CYSCREEN
-    let seen = unsafe { (w.min(GetSystemMetrics(0) as f32), h.min(GetSystemMetrics(1) as f32)) };
+    let seen = unsafe {
+        (
+            w.min(GetSystemMetrics(0) as f32),
+            h.min(GetSystemMetrics(1) as f32),
+        )
+    };
     Some((at, (w, h), seen))
 }
 
@@ -343,22 +398,35 @@ fn pointer() -> Option<(f32, f32)> {
 fn in_picture(places: &[Screen], (u, v): (f32, f32)) -> Option<(f32, f32)> {
     places.iter().find_map(|s| {
         let [x, y, w, h] = s.place;
-        (u >= x && u < x + w && v >= y && v < y + h).then(|| (s.source[0] + (u - x) / w * s.source[2], s.source[1] + (v - y) / h * s.source[3]))
+        (u >= x && u < x + w && v >= y && v < y + h).then(|| {
+            (
+                s.source[0] + (u - x) / w * s.source[2],
+                s.source[1] + (v - y) / h * s.source[3],
+            )
+        })
     })
 }
 
 /// A mouse message's point in the game window, where its screen is in the game's picture (black
 /// around the screens: outside the window). The game reads a click's place from the message.
 fn click_place(x: i32, y: i32) -> (i32, i32) {
-    let (Some(places), Some((_, (w, h), (seen_w, seen_h)))) = (PLACES.get(), mouse()) else { return (x, y) };
-    in_picture(places, (x as f32 / seen_w, y as f32 / seen_h)).map_or((-16, -16), |(u, v)| ((u * w) as i32, (v * h) as i32))
+    let (Some(places), Some((_, (w, h), (seen_w, seen_h)))) = (PLACES.get(), mouse()) else {
+        return (x, y);
+    };
+    in_picture(places, (x as f32 / seen_w, y as f32 / seen_h))
+        .map_or((-16, -16), |(u, v)| ((u * w) as i32, (v * h) as i32))
 }
 
 /// A point of the game's picture (fractions) where the window shows it (fractions).
 fn on_window(places: &[Screen], (u, v): (f32, f32)) -> Option<(f32, f32)> {
     places.iter().find_map(|s| {
         let [x, y, w, h] = s.source;
-        (u >= x && u <= x + w && v >= y && v <= y + h).then(|| (s.place[0] + (u - x) / w * s.place[2], s.place[1] + (v - y) / h * s.place[3]))
+        (u >= x && u <= x + w && v >= y && v <= y + h).then(|| {
+            (
+                s.place[0] + (u - x) / w * s.place[2],
+                s.place[1] + (v - y) / h * s.place[3],
+            )
+        })
     })
 }
 
@@ -371,7 +439,13 @@ fn touch_panel(tap: bool) {
     if ours
         && let Some(&(x, y)) = wal_payload_common::touches().first()
         && let Some(places) = PLACES.get()
-        && let Some((u, v)) = on_window(places, (PANEL[0] + f32::from(x) / 65535.0 * PANEL[2], PANEL[1] + f32::from(y) / 65535.0 * PANEL[3]))
+        && let Some((u, v)) = on_window(
+            places,
+            (
+                PANEL[0] + f32::from(x) / 65535.0 * PANEL[2],
+                PANEL[1] + f32::from(y) / 65535.0 * PANEL[3],
+            ),
+        )
         && let Some((_, _, (w, h))) = mouse()
     {
         unsafe { SetCursorPos((u * w) as i32, (v * h) as i32) };
@@ -379,8 +453,24 @@ fn touch_panel(tap: bool) {
     // let go even when the game is no longer in front
     let tap = tap && (ours || DOWN.load(Ordering::Relaxed));
     if DOWN.swap(tap, Ordering::Relaxed) != tap {
-        let flags = if tap { MOUSEEVENTF_LEFTDOWN } else { MOUSEEVENTF_LEFTUP };
-        let input = INPUT { r#type: INPUT_MOUSE, Anonymous: INPUT_0 { mi: MOUSEINPUT { dx: 0, dy: 0, mouseData: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } } };
+        let flags = if tap {
+            MOUSEEVENTF_LEFTDOWN
+        } else {
+            MOUSEEVENTF_LEFTUP
+        };
+        let input = INPUT {
+            r#type: INPUT_MOUSE,
+            Anonymous: INPUT_0 {
+                mi: MOUSEINPUT {
+                    dx: 0,
+                    dy: 0,
+                    mouseData: 0,
+                    dwFlags: flags,
+                    time: 0,
+                    dwExtraInfo: 0,
+                },
+            },
+        };
         unsafe { SendInput(1, &input, std::mem::size_of::<INPUT>() as i32) };
     }
 }
@@ -389,15 +479,31 @@ fn touch_panel(tap: bool) {
 /// gives (the touch panel's: bottom right) are mostly past the monitor, where Windows finds no
 /// window of the game's, and its interface took no click.
 unsafe extern "system" fn window_from_point(point: POINT) -> HWND {
-    let orig: unsafe extern "system" fn(POINT) -> HWND = unsafe { std::mem::transmute(WINDOW_FROM_POINT.load(Ordering::Relaxed)) };
-    let mut client = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    let orig: unsafe extern "system" fn(POINT) -> HWND =
+        unsafe { std::mem::transmute(WINDOW_FROM_POINT.load(Ordering::Relaxed)) };
+    let mut client = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
     unsafe {
         let window = GetForegroundWindow();
         let mut pid = 0;
         GetWindowThreadProcessId(window, &mut pid);
-        if pid == GetCurrentProcessId() && GetClientRect(window, &mut client) != 0 && (0..client.right).contains(&point.x) && (0..client.bottom).contains(&point.y) {
+        if pid == GetCurrentProcessId()
+            && GetClientRect(window, &mut client) != 0
+            && (0..client.right).contains(&point.x)
+            && (0..client.bottom).contains(&point.y)
+        {
             static ONCE: std::sync::Once = std::sync::Once::new();
-            ONCE.call_once(|| log!("densha: the game's window at {}, {} of its picture", point.x, point.y));
+            ONCE.call_once(|| {
+                log!(
+                    "densha: the game's window at {}, {} of its picture",
+                    point.x,
+                    point.y
+                )
+            });
             return window;
         }
         orig(point)
@@ -405,7 +511,8 @@ unsafe extern "system" fn window_from_point(point: POINT) -> HWND {
 }
 
 unsafe extern "system" fn get_cursor_pos(point: *mut POINT) -> i32 {
-    let orig: unsafe extern "system" fn(*mut POINT) -> i32 = unsafe { std::mem::transmute(GET_CURSOR_POS.load(Ordering::Relaxed)) };
+    let orig: unsafe extern "system" fn(*mut POINT) -> i32 =
+        unsafe { std::mem::transmute(GET_CURSOR_POS.load(Ordering::Relaxed)) };
     let ok = unsafe { orig(point) };
     if ok != 0
         && !point.is_null()
@@ -416,7 +523,10 @@ unsafe extern "system" fn get_cursor_pos(point: *mut POINT) -> i32 {
         && (0.0..1.0).contains(&at.1)
     {
         // black around the screens: outside the window, nothing clicked
-        let at = in_picture(places, at).map_or(POINT { x: -16, y: -16 }, |(u, v)| POINT { x: (u * w) as i32, y: (v * h) as i32 });
+        let at = in_picture(places, at).map_or(POINT { x: -16, y: -16 }, |(u, v)| POINT {
+            x: (u * w) as i32,
+            y: (v * h) as i32,
+        });
         unsafe { *point = at };
     }
     ok
@@ -491,18 +601,27 @@ fn switches() -> (u32, bool) {
     touch_panel(tap);
     let mut lever = LEVER.lock().unwrap();
     static AXIS: OnceLock<Option<LeverAxis>> = OnceLock::new();
-    let axis = AXIS.get_or_init(|| lever_axis(&std::env::var("WAL_DENSHA_LEVER_AXIS").unwrap_or_default()));
+    let axis = AXIS
+        .get_or_init(|| lever_axis(&std::env::var("WAL_DENSHA_LEVER_AXIS").unwrap_or_default()));
     let stick = wal_payload_common::input(0);
     match *axis {
         Some(LeverAxis::Zuiki) => lever.position = zuiki_position(stick.axis(Axis::LeftY)),
         Some(LeverAxis::Even(axis, invert)) => {
             let value = stick.axis(axis);
-            lever.position = axis_position(if invert { value.saturating_neg() } else { value });
+            lever.position = axis_position(if invert {
+                value.saturating_neg()
+            } else {
+                value
+            });
         }
         None => {
             // the right stick steps as the d-pad does (the left one is already the d-pad)
             let right = stick.axis(Axis::RightY);
-            lever.step(power || right > PUSH, brake || right < -PUSH, Instant::now());
+            lever.step(
+                power || right > PUSH,
+                brake || right < -PUSH,
+                Instant::now(),
+            );
             if neutral {
                 lever.position = NEUTRAL;
             }
@@ -568,7 +687,12 @@ unsafe extern "C" fn ArrowheadUSBIOUpdate(buffer: *mut u8) -> i32 {
         let mut last = LAST.lock().unwrap();
         if *last != (bits, output) {
             let stick = wal_payload_common::input(0);
-            log!("densha: switches {bits:#06x}, L2 {} R2 {} right stick {}, outputs {output:02x?}", stick.axis(Axis::Brake), stick.axis(Axis::Accel), stick.axis(Axis::RightY));
+            log!(
+                "densha: switches {bits:#06x}, L2 {} R2 {} right stick {}, outputs {output:02x?}",
+                stick.axis(Axis::Brake),
+                stick.axis(Axis::Accel),
+                stick.axis(Axis::RightY)
+            );
             *last = (bits, output);
         }
     }
@@ -649,8 +773,15 @@ mod tests {
         for aspect in [16.0 / 9.0, 32.0 / 9.0] {
             let places: Vec<[f32; 4]> = layout("arcade", aspect).iter().map(|s| s.place).collect();
             let bottom = places[1][1] + places[1][3];
-            assert!(places[..3].iter().all(|p| (p[1] + p[3] - bottom).abs() < 1e-5));
-            assert!(places.iter().all(|p| p[0] > -1e-5 && p[1] > -1e-5 && p[0] + p[2] < 1.00001 && p[1] + p[3] < 1.00001));
+            assert!(
+                places[..3]
+                    .iter()
+                    .all(|p| (p[1] + p[3] - bottom).abs() < 1e-5)
+            );
+            assert!(places.iter().all(|p| p[0] > -1e-5
+                && p[1] > -1e-5
+                && p[0] + p[2] < 1.00001
+                && p[1] + p[3] < 1.00001));
         }
     }
 
@@ -672,7 +803,11 @@ mod tests {
 
     #[test]
     fn the_lever_steps_once_per_press_and_repeats_when_held() {
-        let mut lever = Lever { position: NEUTRAL, held: None, sprung: false };
+        let mut lever = Lever {
+            position: NEUTRAL,
+            held: None,
+            sprung: false,
+        };
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
         lever.step(true, false, at(0));
@@ -689,7 +824,11 @@ mod tests {
 
     #[test]
     fn a_let_go_trigger_returns_to_neutral() {
-        let mut lever = Lever { position: 12, held: None, sprung: false };
+        let mut lever = Lever {
+            position: 12,
+            held: None,
+            sprung: false,
+        };
         lever.spring(0, 0, false);
         assert_eq!(lever.position, 12);
         lever.spring(0, 32767, false);
