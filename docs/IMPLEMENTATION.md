@@ -1382,7 +1382,7 @@ Profile `nesica/densha-de-go`, `WAL_NESICA_GAME=densha` (`densha.rs`), `payload_
 * **Free play** (`WAL_DENSHA_FREEPLAY`, off by default; user 2026-12-27): the game's own setting,
   `IsFreeplay` of `HardSaveGame` (a `BoolProperty` the file leaves out while off), written before
   the game loads it into `HardData.sav` and `HardData_backup.sav` in the `SaveGamePath` folder of
-  `DefaultGame.ini` (`C:\DDGo`, made when missing). Without a save yet, it applies from the second
+  `DefaultGame.ini` (`C:\DDGo`, which `c_folders` puts in `WindowsLoader/DDGo` with the other saves). Without a save yet, it applies from the second
   start. The test mode, where a cabinet sets it, does not open here (below).
 * **One-PC settings** (with free play only): the game reads a copy of the dump's `DefaultGame.ini`
   (made in `WindowsLoader`, given through the file redirect) with the setup guide's

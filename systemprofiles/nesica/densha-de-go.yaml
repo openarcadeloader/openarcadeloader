@@ -18,6 +18,11 @@ name: "Densha de GO!!"
 # loaded at the executable's entry point (the game imports no Taito driver)
 payload_loader: true
 
+# the game saves its settings and bookkeeping in C:\DDGo (SaveGamePath of its DefaultGame.ini):
+# kept with the game's other saves instead, nothing made on drive C:
+c_folders:
+  DDGo: TG4AC/Binaries/Win64/WindowsLoader/DDGo
+
 env:
   WAL_NESICA_GAME: densha
   WAL_WINDOW_POPUP: "1"

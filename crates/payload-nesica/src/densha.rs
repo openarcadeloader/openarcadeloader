@@ -355,6 +355,8 @@ fn free_play(exe_dir: &std::path::Path) {
         log!("densha: free play: no SaveGamePath in DefaultGame.ini");
         return;
     };
+    // where the game's own file calls go (the profile's c_folders); the payload's are not redirected
+    let folder = wal_payload_common::drive::redirected(&folder);
     if let Err(e) = std::fs::create_dir_all(&folder) {
         log!("densha: free play: {folder}: {e}");
     }
