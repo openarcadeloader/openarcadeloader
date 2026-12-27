@@ -11,7 +11,8 @@
 //! * `keys.rs`: the game's own keyboard (window messages) from the virtual sticks only, the
 //!   real keyboard and XInput pads hidden from it.
 //! * Video for Windows codecs shipped with the game (`WAL_VFW_CODECS`: the movies are WMV9 AVIs).
-//! * Profile code patches (`WAL_PATCHES`).
+//! * Profile code patches (`WAL_PATCHES`; `WAL_WAHLAP_WIN_BONUS_PATCHES` with
+//!   `WAL_WAHLAP_WIN_BONUS`: Storm Racer G's free race for the winner).
 //! * Cabinets on other PCs (`WAL_LINK`, payload-common `link.rs`): Storm Racer G finds them on
 //!   its multicast group (`racing.cfg`'s 234.7.7.7, UDP 5002) then connects in TCP (5001), Storm
 //!   Rider by a broadcast on UDP 9000, its address from `gethostbyname` of the PC's name, then
@@ -42,6 +43,11 @@ pub extern "system" fn DllMain(_module: HINSTANCE, reason: u32, _reserved: *mut 
     if reason == DLL_PROCESS_ATTACH {
         wal_payload_common::start("wahlap");
         patches::apply();
+        if std::env::var("WAL_WAHLAP_WIN_BONUS").is_ok_and(|v| v.trim() == "1")
+            && let Ok(spec) = std::env::var("WAL_WAHLAP_WIN_BONUS_PATCHES")
+        {
+            patches::apply_list(&spec);
+        }
         wal_payload_common::vfw::init();
         keys::init();
         motobikeio::init();

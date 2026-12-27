@@ -263,6 +263,8 @@ pub mod webcam;
 #[cfg(windows)]
 pub mod window;
 #[cfg(windows)]
+pub mod vsync;
+#[cfg(windows)]
 pub mod workarea;
 
 use std::io::Write;

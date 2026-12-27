@@ -15,7 +15,7 @@
 
 use std::ffi::c_void;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 
 use windows_sys::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows_sys::Win32::System::Memory::{PAGE_READWRITE, VirtualProtect};
@@ -322,9 +322,19 @@ unsafe extern "system" fn co_create_instance(clsid: *const Guid, outer: P, ctx: 
     hr
 }
 
+/// The level is set at 100% too ([`set_even_full`]).
+static EVEN_FULL: AtomicBool = AtomicBool::new(false);
+
+/// Before `start`: this program's level is set even at 100%. Windows keeps a session's volume per
+/// executable: a program would start with the level of another one muted from the same file.
+pub fn set_even_full() {
+    EVEN_FULL.store(true, Ordering::Relaxed);
+}
+
 pub fn init() {
     crate::late_hooks::hook("ole32.dll", "CoCreateInstance", co_create_instance as *const () as usize, &ORIG_CO_CREATE);
-    let percent = std::env::var("WAL_VOLUME").ok().and_then(|v| v.trim().parse::<f32>().ok()).filter(|p| *p < 100.0);
+    let percent = std::env::var("WAL_VOLUME").ok().and_then(|v| v.trim().parse::<f32>().ok()).unwrap_or(100.0);
+    let percent = Some(percent).filter(|p| *p < 100.0 || EVEN_FULL.load(Ordering::Relaxed));
     // off the loader's thread (COM, mmdevapi's device list)
     std::thread::spawn(move || {
         patch_endpoint_volume();

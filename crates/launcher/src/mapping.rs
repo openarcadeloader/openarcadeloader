@@ -240,6 +240,19 @@ pub fn stick_dpad(table: &MapTable, uses: impl Fn(&str) -> bool) -> Vec<(String,
     out
 }
 
+/// The d-pad as the left stick's x, for the pads without a stick (arcade encoders, whose lever
+/// is a d-pad): when the game steers (it uses `lx` alone, not a gun's or a pointer's `lx` and
+/// `ly`) and has no use for left / right, d-pad left / right also steer, at full deflection.
+/// The entries to replace.
+pub fn dpad_steering(table: &MapTable, uses: impl Fn(&str) -> bool) -> Vec<(String, String)> {
+    let is = |src: &str, dst: &str| table.iter().any(|(s, d)| s.eq_ignore_ascii_case(src) && d.eq_ignore_ascii_case(dst));
+    let free = is("dpleft", "left") && is("dpright", "right") && !uses("left") && !uses("right");
+    if !free || !is("leftx", "lx") || !uses("lx") || uses("ly") {
+        return Vec::new();
+    }
+    vec![("dpleft".into(), "left,-lx".into()), ("dpright".into(), "right,lx".into())]
+}
+
 /// A calibrated wheel's table: the gamepad's, the wheel's own entries over it.
 pub fn wheel_table(gamepad: &MapTable, wheel: &MapTable) -> MapTable {
     let mut table = gamepad.clone();
@@ -484,6 +497,51 @@ mod tests {
         assert_eq!(stick_dpad(&table, no_axes).len(), 2);
         table.remove("dpleft");
         assert!(stick_dpad(&table, no_axes).is_empty());
+    }
+
+    #[test]
+    fn dpad_steers() {
+        let t = |e: &[(&str, &str)]| -> MapTable { e.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect() };
+        let mut table = t(&[("dpleft", "left"), ("dpright", "right"), ("leftx", "lx")]);
+        let wheel = |c: &str| c == "lx";
+        let auto = dpad_steering(&table, wheel);
+        assert_eq!(auto.len(), 2);
+        let mut merged = table.clone();
+        merged.extend(auto);
+        let mut dev = DeviceState::new(0, compile(&merged, parse_pad_source).unwrap());
+        dev.raw.insert(RawKey::PadButton(PadButton::DPadLeft as i32), 1);
+        assert_eq!(dev.contribution(8000).axis(Axis::LeftX), -32768);
+        dev.raw.insert(RawKey::PadButton(PadButton::DPadLeft as i32), 0);
+        dev.raw.insert(RawKey::PadButton(PadButton::DPadRight as i32), 1);
+        assert_eq!(dev.contribution(8000).axis(Axis::LeftX), 32767);
+        // a gun's aim, a game with its own left / right, a d-pad the user mapped
+        assert!(dpad_steering(&table, |c| ["lx", "ly"].contains(&c)).is_empty());
+        assert!(dpad_steering(&table, |c| ["lx", "left"].contains(&c)).is_empty());
+        table.insert("dpleft".into(), "none".into());
+        assert!(dpad_steering(&table, wheel).is_empty());
+    }
+
+    /// Issue #59: the racing games' own profiles.
+    #[test]
+    fn dpad_steers_the_racing_games() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let mut steered = Vec::new();
+        for system in std::fs::read_dir(root.join("systemprofiles")).unwrap().flatten().filter(|e| e.path().is_dir()) {
+            for file in std::fs::read_dir(system.path()).unwrap().flatten() {
+                let id = format!("{}/{}", system.file_name().to_string_lossy(), file.file_name().to_string_lossy());
+                let Some(id) = id.strip_suffix(".yaml") else { continue };
+                let Ok(p) = crate::config::Profile::load(id, Some(&root), &[]) else { continue };
+                if !dpad_steering(&p.input.gamepad, |t| p.uses(t)).is_empty() {
+                    steered.push(id.to_string());
+                }
+            }
+        }
+        steered.sort();
+        println!("{} games: {steered:#?}", steered.len());
+        let has = |id: &str| steered.iter().any(|s| s == id);
+        assert!(has("typex/d1gp-arcade") && has("rawthrills/cars"));
+        // left / right are its menus
+        assert!(!has("ringedge/initial-d-arcade-stage-8"));
     }
 
     #[test]

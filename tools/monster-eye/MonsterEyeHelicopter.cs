@@ -15,7 +15,8 @@
 // - `rotor` (helic01 2, Bone002): mast, hub and four blades round Bone002's local x (the
 //   cutscene clips spin it round that axis);
 // - `tailrotor` (helic01, Bone003): hub and four blades round Bone003's local x (sideways).
-// UVs: the cabin's inside u < 0.1, the white band 0.4-0.5, the body's paint u < 0.5, the rotors' grey 0.5-0.75, the skids' and mast's dark 0.75-1
+// UVs: the cabin's inside (the video's red walls and seats) u < 0.1, then the gun's tan, the
+// dashboard's screens, the seats' red, the cockpit's black and the gauges (HeliTan..HeliGauge), the white band 0.4-0.5, the body's paint u < 0.5, the rotors' grey 0.5-0.75, the skids' and mast's dark 0.75-1
 // (the `uv:` texture of the body material, sharedassets103:6, gives the colours).
 using System;
 using System.Collections.Generic;
@@ -190,6 +191,130 @@ public static partial class MonsterEyeRebuild
         new[] { 3.2, 0.50, -0.10, 0.82 }, new[] { 5.5, 0.36, 0.25, 0.95 }, new[] { 8.0, 0.27, 0.65, 1.15 }, new[] { 9.4, 0.20, 0.85, 1.30 },
     };
 
+    const float HeliRed = 0.225f, HeliTan = 0.125f, HeliScreen = 0.175f, HeliBlack = 0.325f, HeliGauge = 0.375f, HeliWhite = 0.45f, HeliDark = 0.875f;
+
+    /// What Cut09's camera sees of the cabin at the +z door (cabinet video 61:21-61:24, 62:08-62:11):
+    /// the door's front edge, a curved red and white pillar on the left, a mounted gun and two red
+    /// seat backs. Placed by the picture: slopes right and up of the camera (0.45 m ahead of the body
+    /// bone, 0.1 m over it, looking out along +z), at a distance.
+    static void DoorView(HeliParts h)
+    {
+        Func<double, double, double, double[]> at = (x, y, d) => new[] { -0.45 + x * d, 0.1 + y * d, d };
+        int first = h.T.Count;
+        // the pillar's right edge from the top down; strips side by side to its left
+        double[][] edge =
+        {
+            new[] { -0.62, 1.10 }, new[] { -0.56, 0.60 }, new[] { -0.52, 0.36 }, new[] { -0.462, 0.172 }, new[] { -0.36, 0.042 },
+            new[] { -0.277, -0.026 }, new[] { -0.232, -0.094 }, new[] { -0.231, -0.17 }, new[] { -0.24, -0.60 },
+        };
+        // from, to (slope left of the edge), colour above and below the edge's 4th point
+        double[][] strips =
+        {
+            new[] { 0.00, 0.045, HeliRed, HeliWhite }, new[] { 0.045, 0.06, HeliBlack, HeliRed }, new[] { 0.06, 0.10, HeliWhite, HeliBlack },
+            new[] { 0.10, 0.15, HeliWhite, HeliRed }, new[] { 0.15, 0.17, HeliBlack, HeliWhite }, new[] { 0.17, 0.75, HeliRed, HeliRed },
+        };
+        for (int i = 0; i + 1 < edge.Length; i++)
+            foreach (var s in strips)
+            {
+                double[] a = edge[i], b = edge[i + 1];
+                h.Hex(new[]
+                {
+                    at(b[0] - s[1], b[1], 1.12), at(b[0] - s[0], b[1], 1.12), at(b[0] - s[0], b[1], 1.18), at(b[0] - s[1], b[1], 1.18),
+                    at(a[0] - s[1], a[1], 1.12), at(a[0] - s[0], a[1], 1.12), at(a[0] - s[0], a[1], 1.18), at(a[0] - s[1], a[1], 1.18),
+                }, (float)(i < 4 ? s[2] : s[3]));
+            }
+        // the seat backs: a low ridge along the top; the second one nearer
+        Action<double, double, double, double, double, double, double, double> seat = (x0, y0, xm, ym, x1, y1, d0, d1) =>
+        {
+            foreach (var q in new[] { new[] { x0, y0, xm, ym }, new[] { xm, ym, x1, y1 } })
+                h.Hex(new[]
+                {
+                    at(q[0], -0.75, d0), at(q[2], -0.75, d0), at(q[2], -0.75, d1), at(q[0], -0.75, d1),
+                    at(q[0], q[1], d0), at(q[2], q[3], d0), at(q[2], q[3] + 0.012, d1), at(q[0], q[1] + 0.012, d1),
+                }, HeliRed);
+        };
+        seat(0.148, -0.039, 0.24, -0.021, 0.328, -0.036, 0.98, 1.10);
+        seat(0.342, -0.014, 0.47, -0.002, 0.70, -0.012, 0.86, 0.98);
+        // the gun: a thick housing, its post, the arm and the dark ledge under them
+        h.Cylinder(at(-0.36, 0.022, 1.12), at(-0.10, -0.012, 1.10), 0.062, HeliTan, 20);
+        h.Cylinder(at(-0.10, -0.012, 1.10), at(-0.04, -0.020, 1.10), 0.050, HeliTan, 20);
+        h.Cylinder(at(-0.19, -0.04, 1.10), at(-0.19, -0.60, 1.10), 0.022, HeliTan);
+        h.Cylinder(at(-0.16, -0.115, 1.08), at(0.05, -0.085, 1.08), 0.034, HeliDark);
+        h.Cylinder(at(0.05, -0.085, 1.08), at(0.16, -0.080, 1.08), 0.024, HeliDark);
+        h.Hex(new[]
+        {
+            at(-0.42, -0.60, 1.06), at(0.16, -0.60, 1.06), at(0.16, -0.60, 1.14), at(-0.42, -0.60, 1.14),
+            at(-0.42, -0.24, 1.06), at(0.16, -0.20, 1.06), at(0.16, -0.20, 1.14), at(-0.42, -0.24, 1.14),
+        }, HeliDark);
+        // only the faces turned to that camera: seen from outside (Cut15 flies up to this door and the
+        // heroes in it) nothing of this stands in the way
+        var eye = at(0, 0, 0);
+        var kept = new List<int>();
+        for (int i = first; i < h.T.Count; i += 3)
+            if (Enumerable.Range(i, 3).Any(k => Dot(h.N[h.T[k]], Sub(eye, h.V[h.T[k]])) > 0))
+                kept.AddRange(h.T.GetRange(i, 3));
+        h.T.RemoveRange(first, h.T.Count - first);
+        h.T.AddRange(kept);
+    }
+
+    /// What Cut09's camera sees from inside the nose (61:37-61:38, 61:42-61:45, 62:17-62:23): the dark
+    /// frame round the windshield and the side windows, the dashboard under it. Directions from the
+    /// camera (2.9 m ahead of the body bone, 0.1 m over it, looking ahead): degrees right, slope up.
+    /// The hull and its glass face outward: not seen from here, and hiding this from outside.
+    static void CockpitView(HeliParts h)
+    {
+        Func<double, double, double, double[]> at = (az, y, d) =>
+        {
+            double a = az * Math.PI / 180;
+            return new[] { -2.9 - Math.Cos(a) * d, 0.1 + y * d, Math.Sin(a) * d };
+        };
+        const double r = 0.72;
+        // a dark pane between two edges, each (degrees, slope) at its bottom and top
+        Action<double, double, double, double, double, double, double, double> pane = (b0, yb0, t0, yt0, b1, yb1, t1, yt1) =>
+            h.Hex(new[]
+            {
+                at(b0, yb0, r), at(b1, yb1, r), at(b1, yb1, r + 0.04), at(b0, yb0, r + 0.04),
+                at(t0, yt0, r), at(t1, yt1, r), at(t1, yt1, r + 0.04), at(t0, yt0, r + 0.04),
+            }, HeliBlack);
+        for (int a = -32; a < 32; a += 8)
+        {
+            Func<int, double> top = x => 0.180 - 0.00002 * x * x;
+            pane(a, top(a), a, 0.80, a + 8, top(a + 8), a + 8, 0.80);
+            pane(a, -0.80, a, a == -32 ? -0.27 : -0.165, a + 8, -0.80, a + 8, a == 24 ? -0.27 : -0.165);
+        }
+        foreach (int s in new[] { -1, 1 })
+        {
+            pane(s * 36, -0.80, s * 32, 0.16, s * 45, -0.80, s * 41, 0.16);     // the post
+            pane(s * 32, 0.15, s * 32, 0.80, s * 58, 0.13, s * 58, 0.80);       // over the side window
+            pane(s * 36, -0.80, s * 36, -0.34, s * 68, -0.80, s * 68, -0.34);   // under it
+            for (int k = 0; k < 3; k++)                                         // behind it, to the door
+            {
+                double t0 = 57 + k * 35 / 3.0, t1 = 57 + (k + 1) * 35 / 3.0, b0 = 66 + k * 26 / 3.0, b1 = 66 + (k + 1) * 26 / 3.0;
+                pane(s * b0, -0.80, s * t0, 0.80, s * b1, -0.80, s * t1, 0.80);
+            }
+        }
+        // the dashboard: screens and gauges on its face
+        Action<double, double, double, double, float> lamp = (az, y, w, hgt, u) =>
+        {
+            double d = r - 0.012;
+            h.Hex(new[]
+            {
+                at(az - w, y - hgt, d), at(az + w, y - hgt, d), at(az + w, y - hgt, d + 0.02), at(az - w, y - hgt, d + 0.02),
+                at(az - w, y + hgt, d), at(az + w, y + hgt, d), at(az + w, y + hgt, d + 0.02), at(az - w, y + hgt, d + 0.02),
+            }, u);
+        };
+        foreach (double x in new[] { -13.0, 13.0 })
+        {
+            lamp(x - 3.6, -0.205, 1.5, 0.017, HeliScreen);
+            lamp(x + 1.2, -0.205, 1.5, 0.017, HeliScreen);
+            for (int k = 0; k < 4; k++) lamp(x - 5 + 2.6 * k, -0.180, 0.45, 0.004, HeliGauge);
+            for (int k = 0; k < 5; k++) lamp(x - 5 + 2.2 * k, -0.236, 0.6, 0.008, k == 2 ? HeliRed : HeliGauge);
+        }
+        for (int k = 0; k < 5; k++)
+            foreach (double y in new[] { -0.184, -0.210, -0.236 })
+                lamp(-3.2 + 1.6 * k, y, 0.4, 0.005, k == 2 ? HeliTan : HeliGauge);
+    }
+
     /// A `heli` mesh row (see the file's comment).
     static byte[] HelicopterMesh(string folder, string spec, long meshId, string name)
     {
@@ -211,10 +336,18 @@ public static partial class MonsterEyeRebuild
             // a white band along the lower hull, under the doors
             h.Loft(HeliCabin, 2.6, white, 28, (a, x) => x > -4.4 && x < 2.6 && Math.Sin(a) > -0.62 && Math.Sin(a) < -0.4 && !door(a, x), 0.01);
             // the cabin's inside: walls, floor and roof facing in, a bulkhead at each end, a bench
-            h.Loft(HeliCabin, 2.6, inner, 28, (a, x) => x > -2.7 && x < 2.3, -0.06, true);
+            // (not across the doors: Cut09's camera sits inside and looks out through one)
+            h.Loft(HeliCabin, 2.6, inner, 28, (a, x) => x > -2.7 && x < 2.3 && !door(a, x), -0.06, true);
             h.Section(HeliCabin[4], 2.6, 0.06, 1, inner);
             h.Section(HeliCabin[6], 2.6, 0.06, -1, inner);
-            h.Box(new[] { 2.0, -0.62, 0.0 }, back, side, new[] { 0.22, 0.95, 0.14 }, dark);
+            h.Box(new[] { 2.0, -0.62, 0.0 }, back, side, new[] { 0.22, 0.95, 0.14 }, inner);
+            // the door on the -z side: a pillar at its front edge, a seat back inside its rear half
+            h.Box(new[] { -0.98, -0.10, -1.09 }, back, side, new[] { 0.08, 0.09, 0.75 }, inner);
+            foreach (double y in new[] { -0.15, 0.25 })
+                h.Box(new[] { -0.98, y, -1.09 }, back, side, new[] { 0.085, 0.095, 0.06 }, white);
+            h.Box(new[] { 0.30, -0.45, -0.72 }, back, side, new[] { 0.30, 0.20, 0.38 }, inner);
+            DoorView(h);
+            CockpitView(h);
             h.Loft(HeliBoom, 2.2, paint, 16);
             // the engine hump over the cabin, under the mast
             h.Loft(new[] { new[] { -1.6, 0.30, 0.70, 0.95 }, new[] { -1.1, 0.70, 0.70, 1.22 }, new[] { 1.6, 0.72, 0.70, 1.25 }, new[] { 2.8, 0.45, 0.70, 1.05 }, new[] { 3.4, 0.15, 0.75, 0.90 } }, 3, paint, 16);

@@ -41,6 +41,16 @@ static KEY_HELD: OnceLock<fn(i32) -> bool> = OnceLock::new();
 /// The real mouse's moves dropped too ([`own_mouse`]).
 static OWN_MOUSE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+/// The real mouse's clicks let through, their place mapped ([`keep_clicks`]).
+static CLICKS: OnceLock<fn(i32, i32) -> (i32, i32)> = OnceLock::new();
+
+/// The real mouse's buttons left to the game (its wheel still hidden): a cabinet's touch panel,
+/// touched with the mouse (Densha de GO!!). `place`: where in the window's client area a point of
+/// it is for the game (screens it composed elsewhere), put in the mouse messages.
+pub fn keep_clicks(place: fn(i32, i32) -> (i32, i32)) {
+    let _ = CLICKS.set(place);
+}
+
 /// `GetRawInputData` command returning the whole report.
 const RID_INPUT: u32 = 0x1000_0003;
 const RIM_TYPEMOUSE: u32 = 0;
@@ -183,6 +193,8 @@ fn filtered(msg: &MSG) -> bool {
     };
     let mouse = (WM_LBUTTONDOWN..=WM_MOUSEHWHEEL).contains(&msg.message)
         || msg.message == WM_MOUSEMOVE && OWN_MOUSE.load(Ordering::Relaxed);
+    let click = CLICKS.get().is_some() && !matches!(msg.message, WM_MOUSEWHEEL | WM_MOUSEHWHEEL);
+    let mouse = mouse && !click;
     (key && msg.lParam & MARK != MARK) || (mouse && !ours)
 }
 
@@ -306,6 +318,18 @@ pub fn post_wheel(hwnd: P, delta: i16, x: i32, y: i32) {
 unsafe fn scrub(msg: *mut MSG) {
     if !msg.is_null() && unsafe { filtered(&*msg) } {
         unsafe { (*msg).message = WM_NULL };
+    }
+    // WM_MOUSEMOVE to WM_MBUTTONDBLCLK: the client point in lParam
+    if !msg.is_null()
+        && let Some(place) = CLICKS.get()
+        && (WM_LBUTTONDOWN - 1..=WM_LBUTTONDOWN + 8).contains(&unsafe { (*msg).message })
+    {
+        let at = unsafe { (*msg).lParam };
+        let (x, y) = place(i32::from(at as u16 as i16), i32::from((at >> 16) as u16 as i16));
+        if unsafe { (*msg).message } == WM_LBUTTONDOWN {
+            log!("filter: click at {}, {} of the window: {x}, {y} for the game", at as u16 as i16, (at >> 16) as u16 as i16);
+        }
+        unsafe { (*msg).lParam = ((y as u16 as u32) << 16 | x as u16 as u32) as i32 as isize };
     }
 }
 

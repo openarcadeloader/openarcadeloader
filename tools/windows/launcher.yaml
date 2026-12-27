@@ -7,3 +7,7 @@ payloads_dir: payloads
 prefix: data
 # SquashFS images' writes (mount.exe's overlay): saves/<image folder>/<image name>/upper.
 squashfs_saves: saves
+# Your folder of bezels, absolute ('D:\Artwork\Bezels', in single quotes) or relative to this
+# directory (bezels, ../artwork): <system>/<name>.png or <name>.png, <name> the game's image or
+# folder name, or its game id. Empty: none.
+bezels_dir: ""

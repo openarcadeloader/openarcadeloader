@@ -1,0 +1,115 @@
+# Densha de GO!! (Taito / Square Enix, Type X4, 2017) - template, override values in
+# userprofiles/nesica/densha-de-go.yaml. TG4AC-Win64-Shipping.exe (64-bit Unreal Engine 4,
+# Direct3D 11). The dump file names it:
+# TG4AC/Binaries/Win64/TG4AC-Win64-Shipping.exe.
+#
+# Cabinet: four 1080p screens drawn as one 3840x2160 picture (the dump's own setting; one
+# monitor shows the four as quadrants), one of them a touch panel (the mouse); the master
+# controller (one lever: emergency brake, B8-B1, neutral, P1-P5) with a button under the
+# thumb, two horn pedals, the test panel, coins and a NESiCA
+# reader. Its I/O board library (dll\ArrowheadUSBIO.dll) is the payload's (densha.rs).
+# Options: free play, each screen's resolution, the screen layout, the lever's axis.
+#
+# NOTICE: do not enable NESiCA online (DisableNESYS=False in the game's DefaultGame.ini). There is
+# no Taito server and the loader emulates none for this game: the mission list stays empty.
+system: nesica
+name: "Densha de GO!!"
+
+# loaded at the executable's entry point (the game imports no Taito driver)
+payload_loader: true
+
+# the game saves its settings and bookkeeping in C:\DDGo (SaveGamePath of its DefaultGame.ini):
+# kept with the game's other saves instead, nothing made on drive C:
+c_folders:
+  DDGo: TG4AC/Binaries/Win64/WindowsLoader/DDGo
+
+env:
+  WAL_NESICA_GAME: densha
+  WAL_WINDOW_POPUP: "1"
+  # the cabinet's display scaling (the game draws its screens too large at 150%)
+  WAL_DISPLAY_SCALING: "100"
+  # the window at the game's own size, larger than the monitor: shrunk to it, the game went on
+  # drawing 3840x2160 and its screens were cut off
+  WAL_WINDOW_SIZE: "3840x2160"
+  WAL_D3D_BORDERLESS: "0"
+  # a lever or stick axis as the master controller ("ry", "-ry"), "": the buttons step it
+  WAL_DENSHA_LEVER_AXIS: ""
+  # the cabinet's four screens on one monitor: cockpit, arcade, panorama, quad
+  WAL_DENSHA_SCREENS: cockpit
+  # the game's free play, written into its hardware save: 1 on, 0 off
+  WAL_DENSHA_FREEPLAY: "0"
+  # one screen's size (WxH, 16:9): 960x540 to 3840x2160, e.g. 1280x720, 1920x1080, 2560x1440; "" the dump's own
+  WAL_DENSHA_RESOLUTION: ""
+
+options:
+  - title: Credits
+    options:
+      - key: WAL_DENSHA_FREEPLAY
+        label: Free play
+        kind: bool
+        description: >-
+          The game's own free play setting, written into its save file when the game starts.
+          On a first run it applies from the next start. Skips the blue and green choice screen:
+          the reprint cannot be chosen while this is on.
+  - title: Screens
+    options:
+      - key: WAL_DENSHA_SCREENS
+        label: Layout
+        kind: choice
+        choices: [cockpit, arcade, panorama, quad]
+        description: >-
+          cockpit: the front view large, the side views beside it, the touch panel below.
+          arcade: the cabinet's own proportions (best on an ultrawide monitor).
+          panorama: the three views side by side, the touch panel large below. quad: the
+          game's own, the four screens as quarters.
+      - key: WAL_DENSHA_RESOLUTION
+        label: Resolution (each screen)
+        kind: choice
+        choices: ["", 960x540, 1280x720, 1600x900, 1920x1080, 2240x1260, 2560x1440, 3200x1800, 3840x2160]
+        description: >-
+          The size the game draws each of its four screens at; empty: the dump's own setting
+          (1920x1080). Lower runs faster, higher is sharper (3840x2160 is a 7680x4320 picture: very heavy).
+  - title: Master controller
+    options:
+      - key: WAL_DENSHA_LEVER_AXIS
+        label: Lever axis
+        kind: choice
+        choices: ["", zuiki, ry, "-ry"]
+        description: >-
+          zuiki: a ZUIKI MasCon (should work, not tested: we have none), each notch its own position. ry / -ry: the right stick, its
+          travel over the 15 positions. Empty: Up / Down or the right stick move it one
+          position per push, again while held.
+
+# the pad's touchpad is the touch panel: the finger moves the pointer, pressed it taps
+input:
+  touch: true
+  # coin (Share) and Enter (Options) are pressed together: only Esc quits
+  exit_combo: []
+  gamepad:
+    # the triggers as pedals (analog), springing back to neutral
+    r2: accel
+    l2: brake
+    touchpad: b6
+    b: card
+
+# Down pulls the lever towards power, Up pushes it towards the brakes.
+controls:
+  down: Lever to power
+  up: Lever to brake
+  b1: Horn pedal (light)
+  b2: Horn pedal (heavy)
+  b3: Lever to neutral
+  b4: Emergency brake
+  b6: Touch panel tap
+  accel: Power (held)
+  brake: Brake (held)
+  b5: Grip button
+  left: Select (test menu)
+  start: Enter
+  coin: Coin
+  service: Service
+  test: Test
+  card: NESiCA card
+  right: none
+  b7: none
+  b8: none

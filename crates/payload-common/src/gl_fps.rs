@@ -16,6 +16,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use windows_sys::Win32::Graphics::Gdi::WindowFromDC;
+
 use crate::log;
 
 static PERIOD: Mutex<Option<Duration>> = Mutex::new(None);
@@ -37,15 +39,21 @@ fn parse(value: &str) -> Option<Duration> {
 }
 
 pub fn init() {
-    if crate::registry::under_wine() {
+    let vsync = crate::vsync::on();
+    if crate::registry::under_wine() && !vsync {
         return;
     }
-    let Some(period) = std::env::var("WAL_GL_MAX_FPS").ok().and_then(|v| parse(&v)) else { return };
-    *PERIOD.lock().unwrap() = Some(period);
+    let period = std::env::var("WAL_GL_MAX_FPS").ok().and_then(|v| parse(&v));
+    if period.is_none() && !vsync {
+        return;
+    }
+    *PERIOD.lock().unwrap() = period;
     crate::late_hooks::hook("gdi32.dll", "SwapBuffers", gdi_swap as *const () as usize, &ORIG_GDI_SWAP);
     crate::late_hooks::hook("opengl32.dll", "wglSwapBuffers", wgl_swap as *const () as usize, &ORIG_WGL_SWAP);
     crate::late_hooks::hook("kernel32.dll", "GetProcAddress", get_proc_address as *const () as usize, &ORIG_GET_PROC);
-    log!("gl fps: OpenGL swaps at most {:.1} per second", 1.0 / period.as_secs_f64());
+    if let Some(period) = period {
+        log!("gl fps: OpenGL swaps at most {:.1} per second", 1.0 / period.as_secs_f64());
+    }
 }
 
 /// The next swap after one at `now` that waited for `deadline`.
@@ -90,13 +98,58 @@ fn swap(hdc: *mut c_void, orig: &AtomicUsize) -> i32 {
     if SWAPPING.with(|s| s.replace(true)) {
         return unsafe { f(hdc) };
     }
-    if let Some(period) = *PERIOD.lock().unwrap_or_else(|e| e.into_inner()) {
+    let period = *PERIOD.lock().unwrap_or_else(|e| e.into_inner());
+    let vsync = vsync(hdc);
+    if let Some(period) = period.filter(|&p| !vsync || !crate::vsync::paces(hdc as usize, unsafe { WindowFromDC(hdc) } as usize, p)) {
         wait(hdc as usize, period);
     }
     let ok = unsafe { f(hdc) };
     SWAPPING.with(|s| s.set(false));
     count();
     ok
+}
+
+/// `WAL_VSYNC`: the swap interval set on the current context (the game's own one replaced:
+/// looked at again every 30 swaps). False: off, or a driver without swap intervals.
+fn vsync(hdc: *mut c_void) -> bool {
+    if !crate::vsync::on() {
+        return false;
+    }
+    let Some((set, get)) = swap_interval() else { return false };
+    const INTERVAL: i32 = crate::vsync::INTERVAL as i32;
+    thread_local! {
+        /// The DC the interval was set for, and the swaps since.
+        static SET: Cell<(usize, u32)> = const { Cell::new((0, 0)) };
+    }
+    let (dc, swaps) = SET.with(|s| s.get());
+    let fresh = dc != hdc as usize || swaps >= 30;
+    if fresh && unsafe { get() } != INTERVAL {
+        unsafe { set(INTERVAL) };
+    }
+    SET.with(|s| s.set((hdc as usize, if fresh { 0 } else { swaps + 1 })));
+    true
+}
+
+type SetInterval = unsafe extern "system" fn(i32) -> i32;
+type GetInterval = unsafe extern "system" fn() -> i32;
+
+/// `wglSwapIntervalEXT` and `wglGetSwapIntervalEXT`, asked for with a context current.
+fn swap_interval() -> Option<(SetInterval, GetInterval)> {
+    use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleA, GetProcAddress};
+    static FOUND: std::sync::OnceLock<Option<(SetInterval, GetInterval)>> = std::sync::OnceLock::new();
+    *FOUND.get_or_init(|| unsafe {
+        let gl = GetModuleHandleA(c"opengl32.dll".as_ptr().cast());
+        if gl.is_null() {
+            return None;
+        }
+        let proc: unsafe extern "system" fn(*const u8) -> usize = std::mem::transmute(GetProcAddress(gl, c"wglGetProcAddress".as_ptr().cast())?);
+        let (set, get) = (proc(c"wglSwapIntervalEXT".as_ptr().cast()), proc(c"wglGetSwapIntervalEXT".as_ptr().cast()));
+        if set == 0 || get == 0 {
+            log!("vsync: no OpenGL swap interval in this driver");
+            return None;
+        }
+        Some((std::mem::transmute::<usize, SetInterval>(set), std::mem::transmute::<usize, GetInterval>(get)))
+    })
 }
 
 /// `WAL_GL_TRACE=1`: the swaps per second in the log, every 10 s.

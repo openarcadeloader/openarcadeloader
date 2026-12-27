@@ -10,6 +10,7 @@
 // back (`attach_parent_console`)
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod bezels;
 mod config;
 #[cfg_attr(windows, path = "win/ffb.rs")]
 mod ffb;
@@ -47,6 +48,9 @@ mod players;
 #[cfg(windows)]
 #[path = "win/process.rs"]
 mod process;
+#[cfg(windows)]
+#[path = "win/scaling.rs"]
+mod scaling;
 mod rundir;
 mod screens;
 mod script;
@@ -103,7 +107,8 @@ usage:
       the launcher's environment).
       --bezel IMAGE: that image (PNG, JPEG, a 16:9 frame with a transparent or black opening)
       as the game's bezel, over the profile's (and over --no-bezel). Shown where the game's
-      picture does not fill the screen.
+      picture does not fill the screen. A folder of bezels for every game: bezels_dir in
+      launcher.yaml.
   arcade-loader input-test [<dump> | <gameid>] [--root DIR]
       Print the virtual arcade sticks while you press buttons.
   arcade-loader show <dump> | <gameid> [--root DIR]
@@ -178,7 +183,7 @@ fn parse_args() -> Result<Args> {
     }
     let mut positional = positional.into_iter();
     match positional.next() {
-        Some(c) if ["run", "input-test", "show", "prepare", "gui", "exe-index", "windows-runtimes"].contains(&c.as_str()) => {
+        Some(c) if ["run", "input-test", "show", "prepare", "install-runner", "gui", "exe-index", "windows-runtimes"].contains(&c.as_str()) => {
             args.command = c;
             args.profile = positional.next();
         }
@@ -277,6 +282,12 @@ fn real_main() -> Result<()> {
             eprintln!("prefix ready: {}", wine.prefix.display());
             Ok(())
         }
+        // tools/linux/package-prefixes.sh: the full Linux package
+        #[cfg(unix)]
+        "install-runner" => {
+            println!("{}", wine::runner::install_all(&load()?)?.display());
+            Ok(())
+        }
         "input-test" => {
             let profile = match &args.profile {
                 Some(_) => load()?,
@@ -287,7 +298,7 @@ fn real_main() -> Result<()> {
         _ => {
             let script = args.script.as_deref().map(script::Script::load).transpose()?;
             #[cfg_attr(unix, allow(unused_mut))]
-            let mut opts = RunOptions { dry_run: args.dry_run, no_input: args.no_input, headless: args.headless, debug: args.debug, no_bezel: args.no_bezel || std::env::var(NO_BEZEL_ENV).is_ok_and(|v| matches!(v.trim(), "1" | "true" | "on")), bezel: args.bezel.clone(), instance: args.split_instance, in_image: None };
+            let mut opts = RunOptions { dry_run: args.dry_run, no_input: args.no_input, headless: args.headless, debug: args.debug, no_bezel: args.no_bezel || std::env::var(NO_BEZEL_ENV).is_ok_and(|v| matches!(v.trim(), "1" | "true" | "on")), bezel: args.bezel.clone(), dump: dump()?.into(), instance: args.split_instance, in_image: None };
             let image = Path::new(dump()?);
             // split screen: an instance of the game per player, each a launcher of its own
             if args.split_instance.is_none() && !args.dry_run {
@@ -598,6 +609,8 @@ struct RunOptions {
     no_bezel: bool,
     /// The user's bezel image (`--bezel`), over the profile's.
     bezel: Option<PathBuf>,
+    /// The dump as launched (the image, not its mount): its name in the bezel folder.
+    dump: PathBuf,
     /// Split screen: the instance this launcher runs.
     instance: Option<u8>,
 }
@@ -614,6 +627,25 @@ fn debug_logs(wine: &mut wine::Wine) {
     wine.set_env("VKD3D_DEBUG", "warn");
     wine.set_env("WAL_DEBUG_STRINGS", "1");
     eprintln!("launcher: debug logs");
+}
+
+/// The user's bezel for the game: `--bezel`'s image, else (without `--no-bezel`) the one of the
+/// bezel folder (`bezels_dir`).
+fn user_bezel(profile: &Profile, opts: &RunOptions) -> Result<Option<PathBuf>> {
+    if opts.bezel.is_some() || opts.no_bezel || profile.bezels_dir.as_os_str().is_empty() {
+        return Ok(opts.bezel.clone());
+    }
+    // (Windows: `..` and `/` resolved for the game's image decoder)
+    let dir = std::path::absolute(profile.path(&profile.bezels_dir))?;
+    if !dir.is_dir() {
+        eprintln!("launcher: bezels_dir: no folder {}", dir.display());
+        return Ok(None);
+    }
+    let image = bezels::find(&dir, &profile.system, &profile.slug(), &opts.dump);
+    if image.is_none() {
+        eprintln!("launcher: no bezel of this game in {}", dir.display());
+    }
+    Ok(image)
 }
 
 /// `--no-bezel` set in the launcher's environment (a frontend's global setting).
@@ -691,9 +723,6 @@ fn run(profile: &Profile, opts: &RunOptions, script: Option<script::Script>) -> 
     }
     // a Linux loader game: no Wine
     if profile.system == linuxloader::SYSTEM {
-        if opts.bezel.is_some() || opts.no_bezel {
-            eprintln!("launcher: --bezel / --no-bezel: not for Linux loader games");
-        }
         return linuxloader::run(profile, opts, script);
     }
     let border = sinden::select(profile)?;
@@ -1044,8 +1073,8 @@ fn run(profile: &Profile, opts: &RunOptions, script: Option<script::Script>) -> 
     for (k, v) in &profile.env {
         wine.set_env(k, &screen_placeholders(v, screen, &profile.env));
     }
-    if let Some(image) = &opts.bezel {
-        custom_bezel(&mut wine, &profile.env, image);
+    if let Some(image) = user_bezel(profile, opts)? {
+        custom_bezel(&mut wine, &profile.env, &image);
     } else if opts.no_bezel {
         no_bezel(&mut wine, &profile.env);
     }
@@ -1245,6 +1274,9 @@ fn run(profile: &Profile, opts: &RunOptions, script: Option<script::Script>) -> 
     // the display not blanked by its idle timeout during the game
     #[cfg(windows)]
     let _awake = awake::Awake::new();
+    // the cabinet's 100% display scaling (restored when the run ends)
+    #[cfg(windows)]
+    let _scaling = profile.env.get("WAL_DISPLAY_SCALING").is_some_and(|v| v.trim() == "100").then(scaling::Scaling::full).flatten();
     let child = cmd.spawn().context("starting the game")?;
     let host = session::Host {
         stop: Box::new(|_| {

@@ -24,12 +24,14 @@
 //! `WAL_UNIS_AFTERDARK_STAGE4` (default on; `0`: off): the fourth stage open from the start
 //! (`afterdark_stage4.rs`).
 //!
-//! Left / right: the Virtools input manager's DirectInput keyboard arrows (the fake one of
-//! `WAL_DINPUT_DISABLE`), from either player's left / right (d-pad, arrow keys, the gun's
-//! second and third buttons).
+//! **Wheel.** The cabinet's one steering wheel (the prompts that turn it left or right) is on the
+//! serial board: byte 4 its state (0 left, 1 right), byte 5 its speed, a turn above 10
+//! (`main.vmo`'s `Steering L` / `Steering R`, both cleared while it is slower: the script's
+//! keyboard arrows never last). Either player's left / right (d-pad, arrow keys, the gun's
+//! d-pad) turns it.
 //!
 //! Natives: `start trigger platform test plus minus coin` (each gun), `left right` (the
-//! keyboard's arrows).
+//! wheel).
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -37,7 +39,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use wal_payload_common::mapping::ButtonMap;
-use wal_payload_common::{dinput, gun, input, log, serial};
+use wal_payload_common::{gun, input, log, serial};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::System::Memory::{PAGE_EXECUTE_READWRITE, VirtualProtect};
 
@@ -49,8 +51,8 @@ const RAW_MAX: f32 = 4095.0;
 enum Native {
     /// A bit of the gun's buttons byte.
     Button(u8),
-    /// A DirectInput keyboard key.
-    Key(u8),
+    /// The steering wheel turned: its state byte.
+    Wheel(u8),
 }
 
 const NATIVES: &[(&str, Native)] = &[
@@ -61,8 +63,8 @@ const NATIVES: &[(&str, Native)] = &[
     ("plus", Native::Button(0x10)),
     ("minus", Native::Button(0x20)),
     ("coin", Native::Button(COIN)),
-    ("left", Native::Key(DIK_LEFT)),
-    ("right", Native::Key(DIK_RIGHT)),
+    ("left", Native::Wheel(WHEEL_LEFT)),
+    ("right", Native::Wheel(WHEEL_RIGHT)),
 ];
 
 const DEFAULTS: &[(&str, &str)] = &[
@@ -75,9 +77,6 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("down", "minus"),
     ("left", "left"),
     ("right", "right"),
-    // the gun's second and third buttons (the game uses no other)
-    ("b2", "left"),
-    ("b3", "right"),
 ];
 
 fn map() -> &'static ButtonMap<Native> {
@@ -91,19 +90,11 @@ static FRAMES: AtomicU64 = AtomicU64::new(0);
 
 const START: u8 = 0x01;
 const COIN: u8 = 0x80;
-const DIK_LEFT: u8 = 0xCB;
-const DIK_RIGHT: u8 = 0xCD;
-
-/// The fake DirectInput keyboard's keys: both players' left / right.
-fn keyboard(keys: &mut [u8; 256]) {
-    for g in 0..GUNS {
-        map().for_each_pressed(&input(g), |n| {
-            if let Native::Key(dik) = n {
-                keys[dik as usize] = 0x80;
-            }
-        });
-    }
-}
+/// The wheel's state (frame byte 4) turned left, right.
+const WHEEL_LEFT: u8 = 0;
+const WHEEL_RIGHT: u8 = 1;
+/// The wheel's speed (frame byte 5) while turned: the game takes more than 10 as a turn.
+const WHEEL_SPEED: u8 = 0xFF;
 
 /// Free play (`WAL_UNIS_FREEPLAY`, default on): each gun's start key held, and when it was
 /// pressed.
@@ -162,10 +153,12 @@ fn idle() -> Vec<u8> {
         *last = Some(Instant::now());
     }
     let mut data = [0u8; 22];
+    let mut wheel = None;
     for g in 0..GUNS {
         map().for_each_pressed(&input(g), |n| {
-            if let Native::Button(bit) = n {
-                data[g] |= bit;
+            match n {
+                Native::Button(bit) => data[g] |= bit,
+                Native::Wheel(way) => wheel = Some(way),
             }
         });
         if free_play_on() {
@@ -179,6 +172,9 @@ fn idle() -> Vec<u8> {
         // y from the bottom (the calibration's yMin the bottom edge)
         let (x, y) = (raw(fx), raw(1.0 - fy));
         data[5 + 4 * g..9 + 4 * g].copy_from_slice(&[(x >> 8) as u8, x as u8, (y >> 8) as u8, y as u8]);
+    }
+    if let Some(way) = wheel {
+        data[2..4].copy_from_slice(&[way, WHEEL_SPEED]);
     }
     if FRAMES.fetch_add(1, Ordering::Relaxed) == 0 {
         log!("afterdark: first frame to the game");
@@ -549,7 +545,6 @@ pub fn init() {
     // help (WinHelp, the game hung)
     wal_payload_common::input_filter::messages(unsafe { GetModuleHandleW(windows_sys::w!("mfc90.dll")) } as usize);
     serial::install_streaming(PORT, handler, idle);
-    dinput::set_keyboard(keyboard);
     // after the serial port's: its hook chained
     if std::env::var("WAL_UNIS_AFTERDARK_STAGE4").map_or(true, |v| v.trim() != "0")
         && let Some(o) = unsafe { wal_payload_common::iat::hook("kernel32.dll", "CreateFileA", create_file_a as *const () as usize) }

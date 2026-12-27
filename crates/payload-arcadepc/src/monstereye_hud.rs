@@ -24,7 +24,8 @@
 //! The continue screen and game over (lost too: the paused picture looked frozen): a band with
 //! `CONTINUE?`, the seconds left (`GamePlayStage.m_continueTime`) and `PRESS START` or `INSERT
 //! COIN`, over the dead player's half while the other plays; `GAME OVER`. A player's HP going down
-//! flashes the picture's edges red (the claws and bites pictures are lost).
+//! flashes the picture's edges red with `WAL_MONSTEREYE_HURT=1` (the game draws its own claws,
+//! bites and broken glass again, MonsterEyeHurt.cs).
 //!
 //! The quick-time events (`QTEManager`, its `UIQte` lost: the door held shut in Stage 4-1 gave no
 //! cue at all): the cabinet's BUTTON EVENT or MOTION EVENT warning as it starts, each player's countdown
@@ -172,6 +173,9 @@ static BARS: AtomicBool = AtomicBool::new(false);
 static BOSS_BAR: AtomicBool = AtomicBool::new(false);
 static CONTINUE: AtomicBool = AtomicBool::new(false);
 static RESULT: AtomicBool = AtomicBool::new(false);
+/// The payload's own hurt flash (`WAL_MONSTEREYE_HURT=1`): for a game copy rebuilt before the hurt
+/// pictures (tools/monster-eye's MonsterEyeHurt.cs), which the game draws itself.
+static HURT_FLASH: AtomicBool = AtomicBool::new(false);
 
 /// A stage's card on the select screen (1920x1080 design, centred on the picture).
 struct Card {
@@ -207,6 +211,7 @@ pub fn init() {
     BOSS_BAR.store(on("WAL_MONSTEREYE_BOSS_BAR"), Ordering::Relaxed);
     CONTINUE.store(on("WAL_MONSTEREYE_CONTINUE"), Ordering::Relaxed);
     RESULT.store(on("WAL_MONSTEREYE_RESULT"), Ordering::Relaxed);
+    HURT_FLASH.store(on("WAL_MONSTEREYE_HURT"), Ordering::Relaxed);
     CROSSHAIR.store(crosshair::init_chained(), Ordering::Relaxed);
     screenshot::set_overlay(draw, reset);
     log!("monstereye: HUD and stage select drawn by the payload");
@@ -256,8 +261,8 @@ pub fn update() {
         return;
     }
     let mut shown = read(m);
-    // a hit taken: the game's hurt picture (`GetHurtUI.ShowPlayerHurtEffect`: claws, bites) is lost
-    if let Some(before) = SHOWN.lock().unwrap().as_ref() {
+    // a hit taken (the game shows its own hurt picture, `UIGetHurtLogic.ShowPlayerHurtEffect`)
+    if let Some(before) = SHOWN.lock().unwrap().as_ref().filter(|_| HURT_FLASH.load(Ordering::Relaxed)) {
         if (0..2).any(|i| before.players[i].joined && shown.players[i].joined && shown.players[i].hp < before.players[i].hp - 0.5) {
             *HURT.lock().unwrap() = Some(Instant::now());
         }

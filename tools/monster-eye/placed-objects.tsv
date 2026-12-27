@@ -1,0 +1,3 @@
+# Objects missing from a readable level, copies of the game's own placed in it (docs/IMPLEMENTATION.md, Monster Eye 5D):
+# level, new path id, source `<file>:<game object>`, position x,y,z, rotation x,y,z,w, changes (`<class>@<offset>=<float or 0x colour>`, `199@material=<file>:<id>`), note
+level112	90001	level114:629	27,42,-112	-0.70711,0,0,0.70711	198@32=8;198@324=7;198@472=9;198@816=0x00140e0a;198@820=0x62100b08;198@520=26;199@material=sharedassets3.assets:15	the black smoke column behind the brick building, at the right of the roof fight (Cut15's fire smoke, without its fire: longer, larger, in the dust's dense smoke)

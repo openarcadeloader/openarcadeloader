@@ -75,6 +75,27 @@ pub fn ini_text(
     Ok(out)
 }
 
+/// The Linux loader's bezel: `image` in place of the game's own (`[Display] BEZEL`; the FreeBSD
+/// games' `FBSD_BEZEL`), or none.
+fn set_bezel(ini: &mut BTreeMap<String, BTreeMap<String, Value>>, env: &mut BTreeMap<String, String>, image: Option<&Path>) {
+    let display = ini.entry("Display".into()).or_default();
+    display.insert("BEZEL_ENABLED".into(), Value::from(i64::from(image.is_some())));
+    if let Some(image) = image {
+        display.insert("BEZEL".into(), Value::from(rooted(&image.to_string_lossy(), cfg!(windows))));
+    }
+    env.insert("FBSD_BEZEL".into(), image.map_or("0".into(), |i| i.to_string_lossy().into_owned()));
+}
+
+/// An absolute path as the Linux loader knows one, by its leading `/` (`C:\a.png` was looked for
+/// in the game's folder): on Windows `//./C:/a.png`, the same file.
+fn rooted(path: &str, windows: bool) -> String {
+    if !windows {
+        return path.to_string();
+    }
+    let path = path.replace('\\', "/");
+    if path.starts_with('/') { path } else { format!("//./{path}") }
+}
+
 /// The game's own command on this machine (`[]`: the Linux loader): on Windows,
 /// `windows_command` when set.
 fn platform_command(config: &crate::config::LinuxLoaderConfig, windows: bool) -> &[String] {
@@ -180,7 +201,7 @@ pub fn run(profile: &Profile, opts: &RunOptions, script: Option<crate::script::S
     } else {
         real_screen.unwrap_or((1920, 1080))
     };
-    let game_env: BTreeMap<String, String> =
+    let mut game_env: BTreeMap<String, String> =
         profile.env.iter().map(|(k, v)| (k.clone(), screen_placeholders(v, screen, &profile.env))).collect();
 
     // its configuration, written at each start in the game's run directory
@@ -200,6 +221,20 @@ pub fn run(profile: &Profile, opts: &RunOptions, script: Option<crate::script::S
                 eprintln!("sinden: border {}% (Linux loader)", border.percent);
             }
         }
+    }
+    // the user's bezel, or none
+    match crate::user_bezel(profile, opts)? {
+        Some(image) if crate::bezels::clear_middle(&image) => {
+            eprintln!("launcher: bezel {} (shown by the games the Linux loader draws one for)", image.display());
+            set_bezel(&mut sections, &mut game_env, Some(&image));
+        }
+        // it would cover the game: the Linux loader draws it over the whole picture
+        Some(image) => eprintln!("launcher: bezel {} not used: the Linux loader needs a PNG with a transparent middle", image.display()),
+        None if opts.no_bezel => {
+            eprintln!("launcher: no bezel (black)");
+            set_bezel(&mut sections, &mut game_env, None);
+        }
+        None => {}
     }
     // --debug: the Linux loader's debug messages
     if opts.debug {
@@ -335,6 +370,13 @@ pub fn run(profile: &Profile, opts: &RunOptions, script: Option<crate::script::S
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn bezel_paths() {
+        assert_eq!(rooted("/a/b.png", false), "/a/b.png");
+        assert_eq!(rooted(r"C:\a b\c.png", true), "//./C:/a b/c.png");
+        assert_eq!(rooted(r"\\nas\art\c.png", true), "//nas/art/c.png");
+    }
+
     #[test]
     fn windows_ini_over_ini() {
         let yaml = |t: &str| serde_yaml_ng::from_str::<BTreeMap<String, BTreeMap<String, Value>>>(t).unwrap();

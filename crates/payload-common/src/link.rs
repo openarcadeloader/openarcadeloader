@@ -34,7 +34,7 @@
 //! A cabinet of several processes (Initial D ARCADE STAGE Zero: amdaemon, the game, its store
 //! server) is one cabinet: the first process to start finds the cabinet's role and keeps the
 //! table ([`serve`]), and publishes them in a named shared memory block of the cabinet
-//! (`Local\wal-link-<game>-<port>`); the later ones read them there ([`Shared`]), never looking
+//! (`Local\wal-link-<game>-<port>`, `WAL_LINK_ADDRESS` after it when set); the later ones read them there ([`Shared`]), never looking
 //! for a master themselves.
 
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
@@ -89,12 +89,23 @@ struct Shared {
     table: [AtomicU32; MAX],
 }
 
+/// The shared block's name. The address (`WAL_LINK_ADDRESS`) is part of it: two linked programs of
+/// one game on one PC (Gundam Extreme Vs. 2's live monitor and cabinet, Horse Riders 2's stations)
+/// have the same port but are two cabinets, each at its own loopback address.
+fn block_name(game: &str, port: &str, address: &str) -> String {
+    let mut name = format!("Local\\wal-link-{}-{}", game.replace(['\\', '/'], "_"), if port.is_empty() { "0" } else { port });
+    if let Some(a) = ipv4(address) {
+        name.push('-');
+        name.push_str(&dotted(a));
+    }
+    name
+}
+
 /// The cabinet's shared block, and whether this process made it (the first of the cabinet).
 fn shared_block(game: &str) -> Option<(&'static Shared, bool)> {
     use windows_sys::Win32::Foundation::{GetLastError, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::System::Memory::{CreateFileMappingW, FILE_MAP_ALL_ACCESS, MapViewOfFile, PAGE_READWRITE};
-    let port = env("WAL_PORT");
-    let name = format!("Local\\wal-link-{}-{}", game.replace(['\\', '/'], "_"), if port.is_empty() { "0" } else { &port });
+    let name = block_name(game, &env("WAL_PORT"), &env(ADDRESS_ENV));
     let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
     let h = unsafe { CreateFileMappingW(INVALID_HANDLE_VALUE, std::ptr::null(), PAGE_READWRITE, 0, size_of::<Shared>() as u32, wide.as_ptr()) };
     if h.is_null() {
@@ -1566,6 +1577,14 @@ mod tests {
         assert_eq!((s.cabinet, s.master), (None, None));
         let s = settings("1", "2", "bad", "127.0.0.3").unwrap();
         assert_eq!((s.cabinet, s.master, s.address), (Some(2), None, Some([127, 0, 0, 3])));
+    }
+
+    #[test]
+    fn shared_block_names() {
+        // the processes of one cabinet share it, two programs with their own addresses do not
+        assert_eq!(block_name("a/b", "", ""), "Local\\wal-link-a_b-0");
+        assert_eq!(block_name("g", "33700", "127.0.0.2"), "Local\\wal-link-g-33700-127.0.0.2");
+        assert_ne!(block_name("g", "33700", "127.0.0.2"), block_name("g", "33700", "127.0.0.3"));
     }
 
     #[test]

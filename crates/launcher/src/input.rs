@@ -78,6 +78,8 @@ pub struct Hub<'a> {
     ramped: [[i16; Axis::COUNT]; MAX_PLAYERS],
     /// The gamepad pointer (`input.pad_pointer`).
     pointer: Option<PadPointer>,
+    /// The finger on a gamepad's touchpad: (joystick, place).
+    pad_touch: Option<(u32, (u16, u16))>,
     last_frame: Instant,
     /// Print device events (input test mode).
     pub verbose: bool,
@@ -93,6 +95,8 @@ impl<'a> Hub<'a> {
         // the left stick on the d-pad's directions when it drives nothing else
         let mut gamepad = config.input.gamepad.clone();
         gamepad.extend(mapping::stick_dpad(&gamepad, |t| config.uses(t)));
+        // and the d-pad on the steering (encoders without a stick)
+        gamepad.extend(mapping::dpad_steering(&gamepad, |t| config.uses(t)));
         // the machine's button layout (modern, classic, custom) over the tables' reference one
         let layouts = if config.input.pad_layout {
             pad_layout::load(&config.root).unwrap_or_else(|e| {
@@ -229,6 +233,7 @@ impl<'a> Hub<'a> {
             ramped: [[0; Axis::COUNT]; MAX_PLAYERS],
             pointer: pointer_axes.map(|axes| PadPointer::new(axes, config.input.pad_pointer_ms)),
             last_frame: Instant::now(),
+            pad_touch: None,
             verbose: false,
         };
         hub.add_connected();
@@ -320,6 +325,11 @@ impl<'a> Hub<'a> {
                 }
             }
         }
+    }
+
+    /// The finger on a gamepad's touchpad, as touch points (`input.touch`).
+    pub fn pad_touches(&self) -> Vec<(u16, u16)> {
+        self.pad_touch.iter().map(|t| t.1).collect()
     }
 
     /// The virtual sticks. Keyboards' axes (sticks, pedals) move to a held key's full
@@ -599,6 +609,14 @@ impl<'a> Hub<'a> {
         match ev {
             Event::JoyDeviceAdded { which, .. } => self.add(which),
             Event::JoyDeviceRemoved { which, .. } => self.remove(which),
+            // the first finger on a pad's touchpad (PS4, PS5): the game's touch point
+            Event::GamepadTouchpadDown { which, finger: 0, x, y, .. } | Event::GamepadTouchpadMotion { which, finger: 0, x, y, .. } => {
+                let at = |v: f32| (v.clamp(0.0, 1.0) * 65535.0) as u16;
+                self.pad_touch = Some((which.raw(), (at(x), at(y))));
+            }
+            Event::GamepadTouchpadUp { which, finger: 0, .. } => {
+                self.pad_touch.take_if(|t| t.0 == which.raw());
+            }
             Event::GamepadButtonDown { which, button, .. } => self.set(which, RawKey::PadButton(button as i32), 1, true),
             Event::GamepadButtonUp { which, button, .. } => self.set(which, RawKey::PadButton(button as i32), 0, true),
             Event::GamepadAxisMotion { which, axis, value, .. } => {

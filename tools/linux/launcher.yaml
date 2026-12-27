@@ -1,0 +1,5 @@
+# Linux desktop settings of the Open Arcade loader's full package (layer 2 of every game
+# profile, see systemprofiles/ and the launcher's defaults.yaml). Paths relative to this
+# directory. The runner (GE-Proton) is in wine-runners/, the prefixes in wine-prefix/.
+
+payloads_dir: payloads

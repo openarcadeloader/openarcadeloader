@@ -16,14 +16,14 @@ use anyhow::{Context, Result};
 use eframe::egui;
 
 use crate::config::{Layers, Profile};
-use crate::wine::{Progress, Wine, runner};
+use crate::wine::{Progress, Wine, prefix_archive, runner};
 
 /// A prefix with its own verbs.
 struct Entry {
     /// The prefix's directory name (`full`, `dotnet11`...).
     name: String,
     prefix: PathBuf,
-    /// `<prefix>.tar.gz`, when there.
+    /// `<prefix>.tar.gz` or `<prefix>.base/`, when there.
     archive: Option<PathBuf>,
     tricks: Vec<String>,
     /// A game of the prefix: its profile is the one set up.
@@ -96,10 +96,9 @@ impl Prefixes {
             let prefix = p.path(&p.prefix);
             let entry = found.entry(prefix.clone()).or_insert_with(|| {
                 let name = prefix.file_name().unwrap_or_default().to_string_lossy().into_owned();
-                let archive = prefix.with_file_name(format!("{name}.tar.gz"));
                 Entry {
                     name,
-                    archive: archive.is_file().then_some(archive),
+                    archive: prefix_archive(&prefix),
                     prefix,
                     tricks: p.prefix_tricks.clone(),
                     game: id.clone(),
@@ -200,9 +199,10 @@ impl Prefixes {
                     ui.horizontal(|ui| {
                         let ready = e.ready();
                         if let Some(archive) = &e.archive {
-                            let size = fs::metadata(archive).map(|m| m.len() / 1_000_000).unwrap_or(0);
+                            // (the full package's: a folder)
+                            let size = fs::metadata(archive).ok().filter(|m| m.is_file()).map(|m| format!(" ({} MB)", m.len() / 1_000_000));
                             let b = ui.add_enabled(!busy && !ready, egui::Button::new("📦 Unpack archive"));
-                            if b.on_hover_text(format!("{} ({size} MB)", archive.display())).clicked() {
+                            if b.on_hover_text(format!("{}{}", archive.display(), size.unwrap_or_default())).clicked() {
                                 start.push((i, Mode::Unpack));
                             }
                         }

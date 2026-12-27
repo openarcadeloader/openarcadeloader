@@ -3,7 +3,8 @@
 //! Follows batocera-wine: same library order (32-bit system libs, runner i386-unix,
 //! 64-bit system libs, runner x86_64-unix, then the runner's own FFmpeg last), GE-Proton
 //! prefixes get vkd3d and icu linked in, prefixes are updated when the runner changes.
-//! A new prefix is unpacked from `<prefix>.tar.gz` when present (`tools/prefix-archive.sh`).
+//! A new prefix is unpacked from `<prefix>.tar.gz` when present (`tools/prefix-archive.sh`), or
+//! copied from the folder `<prefix>.base` (the full Linux package).
 //! Verbs are installed by the launcher (`tricks.rs`, `dotnet11.rs`): no winetricks, cabextract or
 //! 7z on the machine.
 
@@ -30,7 +31,8 @@ pub struct Wine {
     /// Runner whose DXVK is used when `runner` ships none (profile `dxvk_from`).
     dxvk_runner: Option<PathBuf>,
     pub prefix: PathBuf,
-    /// `<archive>.tar.gz` / `<archive>.version` a new prefix is unpacked from.
+    /// `<archive>.tar.gz` (or the folder `<archive>.base`) / `<archive>.version` a new prefix is
+    /// unpacked from.
     archive: PathBuf,
     /// Compute everything but change nothing on disk.
     pub dry_run: bool,
@@ -115,6 +117,25 @@ fn existing_unique(candidates: &[&str]) -> Vec<PathBuf> {
 }
 
 /// `<root>/<lib dir>/<component>/<arch>`, across runner layouts.
+/// The prefix `prefix` built elsewhere, when the machine has it: `<prefix>.tar.gz`, or the
+/// folder `<prefix>.base` (the full Linux package: its three prefixes unpacked, compressed
+/// together in the release).
+pub fn prefix_archive(prefix: &Path) -> Option<PathBuf> {
+    let name = prefix.file_name()?.to_string_lossy();
+    let archive = prefix.with_file_name(format!("{name}.tar.gz"));
+    let base = prefix.with_file_name(format!("{name}.base"));
+    if archive.is_file() { Some(archive) } else { base.join("system.reg").is_file().then_some(base) }
+}
+
+/// Copies the prefix folder `base` into `dir` (its links as links; blocks shared on btrfs, XFS).
+fn copy_prefix(base: &Path, dir: &Path) -> Result<()> {
+    let status = Command::new("cp").args(["-a", "--reflink=auto"]).arg(base.join(".")).arg(dir).status().context("running cp")?;
+    if !status.success() {
+        bail!("copying {} failed: {status} (disk full?)", base.display());
+    }
+    Ok(())
+}
+
 fn component_in(root: &Path, component: &str, arch: &str) -> Option<PathBuf> {
     ["lib/wine", "lib", "lib64/wine", "lib32/wine"]
         .iter()
@@ -489,6 +510,10 @@ impl Wine {
             .arg("-u")
             // no mono/gecko install dialogs
             .env("WINEDLLOVERRIDES", "winemenubuilder.exe=;mscoree=;mshtml=")
+            // no .NET dialogs: wine.inf registers mscoree.dll, and Microsoft's (dotnet48) said
+            // "This application could not be started" and waited for a click (an unpacked
+            // dotnet48 prefix, updated for another runner: stuck for good without a screen)
+            .env("COMPlus_NoGuiFromShim", "1")
             .status()
             .context("running wineboot")?;
         self.wineserver("-w")?;
@@ -617,8 +642,8 @@ impl Wine {
         Ok(())
     }
 
-    /// A prefix built elsewhere (`<prefix>.tar.gz`, or the profile's `prefix_archive`, winetricks
-    /// verbs installed), unpacked when
+    /// A prefix built elsewhere (`<prefix>.tar.gz` or `<prefix>.base/`, or those of the profile's
+    /// `prefix_archive`, winetricks verbs installed), unpacked (copied) when
     /// the prefix does not exist yet. Without its runner stamp, the runner update below rewrites
     /// what points into the runner of the machine that built it (font paths, links); verbs
     /// added since are installed by `apply_tricks` (`.wal-tricks` of the archive).
@@ -631,10 +656,7 @@ impl Wine {
     fn unpack_prefix(&self) -> Result<()> {
         let name = self.prefix.file_name().unwrap_or_default().to_string_lossy().into_owned();
         let archive_name = self.archive.file_name().unwrap_or_default().to_string_lossy().into_owned();
-        let archive = self.archive.with_file_name(format!("{archive_name}.tar.gz"));
-        if !archive.is_file() {
-            return Ok(());
-        }
+        let Some(archive) = prefix_archive(&self.archive) else { return Ok(()) };
         let version = fs::read_to_string(self.archive.with_file_name(format!("{archive_name}.version")))
             .ok()
             .map(|v| v.trim().to_string())
@@ -659,13 +681,18 @@ impl Wine {
         }
         fs::create_dir_all(&tmp)?;
         let mut shown = -1i32;
-        let unpacked = runner::untar(&archive, &tmp, &[], &mut |fraction| {
-            let percent = (fraction * 100.0) as i32;
-            if percent != shown {
-                shown = percent;
-                self.report(Progress::Unpack(fraction));
-            }
-        });
+        let unpacked = if archive.is_dir() {
+            self.report(Progress::Unpack(0.0));
+            copy_prefix(&archive, &tmp).inspect(|()| self.report(Progress::Unpack(1.0)))
+        } else {
+            runner::untar(&archive, &tmp, &[], &mut |fraction| {
+                let percent = (fraction * 100.0) as i32;
+                if percent != shown {
+                    shown = percent;
+                    self.report(Progress::Unpack(fraction));
+                }
+            })
+        };
         if let Err(e) = unpacked {
             let _ = fs::remove_dir_all(&tmp);
             return Err(e);
@@ -885,6 +912,35 @@ fn link_all(src_dir: &Path, dst_dir: &Path, filter: impl Fn(&str) -> bool) -> Re
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The full package's `<prefix>.base`: copied for a new prefix; another version replaces the
+    /// prefix, its saves kept, the base untouched.
+    #[test]
+    fn prefix_copied_from_its_base_folder() {
+        let root = std::env::temp_dir().join(format!("wal-prefix-base-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (prefix, base) = (root.join("full"), root.join("full.base"));
+        fs::create_dir_all(base.join("drive_c/users")).unwrap();
+        fs::create_dir_all(base.join("dosdevices")).unwrap();
+        fs::write(base.join("system.reg"), "one").unwrap();
+        std::os::unix::fs::symlink("../drive_c", base.join("dosdevices/c:")).unwrap();
+        fs::write(root.join("full.version"), "1\n").unwrap();
+        let wine = Wine { runner: PathBuf::new(), dxvk_runner: None, prefix: prefix.clone(), archive: prefix.clone(), dry_run: false, env: vec![], overrides: vec![], progress: None };
+        wine.unpack_prefix().unwrap();
+        assert_eq!(fs::read_link(prefix.join("dosdevices/c:")).unwrap(), Path::new("../drive_c"));
+        fs::write(prefix.join("drive_c/users/save"), "mine").unwrap();
+        fs::write(prefix.join("system.reg"), "changed").unwrap();
+        // the same version: kept as it is
+        wine.unpack_prefix().unwrap();
+        assert_eq!(fs::read_to_string(prefix.join("system.reg")).unwrap(), "changed");
+        fs::write(base.join("system.reg"), "two").unwrap();
+        fs::write(root.join("full.version"), "2\n").unwrap();
+        wine.unpack_prefix().unwrap();
+        assert_eq!(fs::read_to_string(prefix.join("system.reg")).unwrap(), "two");
+        assert_eq!(fs::read_to_string(prefix.join("drive_c/users/save")).unwrap(), "mine");
+        assert!(!base.join("drive_c/users/save").exists());
+        fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn cabinet_drives_preserve_separate_saves_across_launches() {

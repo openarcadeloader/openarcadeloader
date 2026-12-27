@@ -76,7 +76,7 @@ clip	sharedassets16.assets	147	Flinch1_16_147	sharedassets3.assets:139*6.93	1	-	
 clip	sharedassets16.assets	149	AttackStinger_16_149	sharedassets3.assets:143*6.93	1	-	cut24_TopTail02 attack
 clip	sharedassets16.assets	151	Flinch2_16_151	sharedassets3.assets:127*6.93	1	-	cut24_TopTail02 attack failed
 clip	sharedassets11.assets	92	Die_11_92	sharedassets3.assets:135*6.93	1	8	onDie of every cut; Cut34's idle
-clip	sharedassets11.assets	90	Threaten1_11_90	sharedassets3.assets:147*6.93	1	2	Cut21 at 15.06 s (LoopStart)
+clip	sharedassets11.assets	90	ChargeLeftClaw_11_90	sharedassets3.assets:140*6.93	1	8	Cut21 at 15.06 s (LoopStart): the left claw raised, its rings up (cabinet video 2 1043 s)
 clip	sharedassets11.assets	94	Threaten2_11_94	sharedassets3.assets:125*6.93	1	-	no reader
 clip	sharedassets16.assets	134	Flinch2_16_134	sharedassets3.assets:127*6.93	1	-	right weak point broken (cut24_TopTail01/02, cut33_Bite05); cut33_DashAtk attack failed
 clip	sharedassets16.assets	139	Flinch1_16_139	sharedassets3.assets:139*6.93	1	-	left weak point broken (cut24_TopTail01/02, cut33_Bite05, cut33_Attack01, cut26_Attack01-2); cut33_LHand attack failed

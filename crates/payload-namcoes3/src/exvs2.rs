@@ -557,6 +557,20 @@ pub(crate) fn is_exvs2(exe: &str) -> bool {
     BUILDS.iter().any(|b| exe.eq_ignore_ascii_case(b.exe))
 }
 
+/// Before the common payload starts (it reads the volume): the live monitor without sound (its
+/// attract music played over the cabinet's), the cabinet at its own level.
+pub(crate) fn pre_start() {
+    let exe = std::env::current_exe().ok().and_then(|p| Some(p.file_name()?.to_str()?.to_string())).unwrap_or_default();
+    if !is_exvs2(&exe) {
+        return;
+    }
+    wal_payload_common::volume::set_even_full();
+    if is_live_monitor() {
+        // SAFETY: DllMain, before any thread of the payload reads the environment
+        unsafe { std::env::set_var("WAL_VOLUME", "0") };
+    }
+}
+
 pub(crate) fn attach(base: usize) {
     LOADED.store(true, Ordering::Relaxed);
     crate::GAME_BASE.store(base, Ordering::Relaxed);

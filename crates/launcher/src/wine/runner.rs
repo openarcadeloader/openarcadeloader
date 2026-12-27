@@ -61,6 +61,15 @@ pub fn component_file(config: &Profile, runner: &Path, rel: &Path, dry_run: bool
     Ok(file)
 }
 
+/// The profile's runner and its components, installed when missing (the full Linux package).
+pub fn install_all(config: &Profile) -> Result<PathBuf> {
+    let runner = ensure(config, false, &|_| ())?;
+    if !runner.join(GXVK_DIR).is_dir() {
+        install_gxvk(&runner).context("installing gxvk")?;
+    }
+    Ok(runner)
+}
+
 fn install_gxvk(runner: &Path) -> Result<()> {
     eprintln!("wine: the runner has no gxvk: installing it (8 MB to download)");
     let archive = download(GXVK_URL, GXVK_SHA256, runner, "Downloading gxvk", &|_| ())?;

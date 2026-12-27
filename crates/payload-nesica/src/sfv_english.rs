@@ -127,7 +127,7 @@ fn exe_path() -> String {
 fn paks() -> Vec<String> {
     let exe = exe_path();
     let drive = exe.get(..2).unwrap_or("C:").to_string();
-    let mut out = vec![format!("{drive}\\Patch\\patch.pak")];
+    let mut out = vec![wal_payload_common::drive::redirected(&format!("{drive}\\Patch\\patch.pak"))];
     // <root>\StreetFighterV\Binaries\Win64\StreetFighterV.exe
     let mut root = std::path::PathBuf::from(&exe);
     for _ in 0..3 {

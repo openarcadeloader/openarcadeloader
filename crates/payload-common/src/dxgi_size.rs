@@ -63,7 +63,7 @@ pub fn init() {
     // off the screen: native DXGI fails their full screen state, Mario Party Challenge World's
     // satellite stopped at "resresetDevice() fullscreen SetFullscreenState"; Wine accepts it)
     let split = native_split();
-    if (desktop_override().is_some() || max_modes().is_some() || crate::screenshot::borderless() || frame_period().is_some() || trace() || split) && !HOOKED.swap(true, Ordering::AcqRel) {
+    if (desktop_override().is_some() || max_modes().is_some() || crate::screenshot::borderless() || frame_period().is_some() || crate::vsync::on() || trace() || split) && !HOOKED.swap(true, Ordering::AcqRel) {
         std::thread::spawn(hook_factory);
     } else if added_mode().is_some() {
         // the modes' list alone, the swap chains left as they are
@@ -583,7 +583,7 @@ fn hook_swap_chain(swap: P) {
     }
     // native Windows' borderless window placed at the first present ([`PENDING_COVER`])
     let cover = crate::screenshot::borderless() && !crate::registry::under_wine();
-    if frame_period().is_some() || trace() || cover {
+    if frame_period().is_some() || crate::vsync::on() || trace() || cover {
         // IDXGISwapChain::Present
         hook_slot(swap, 8, present as *const () as usize, &PRESENT);
         hook_present1(swap);
@@ -626,7 +626,8 @@ static PRESENT1: AtomicUsize = AtomicUsize::new(0);
 fn frame_period() -> Option<Duration> {
     static PERIOD: std::sync::OnceLock<Option<Duration>> = std::sync::OnceLock::new();
     *PERIOD.get_or_init(|| {
-        if crate::registry::under_wine() {
+        // (`WAL_VSYNC=force`, tests: as on Windows)
+        if crate::registry::under_wine() && !crate::vsync::on() {
             return None;
         }
         std::env::var("WAL_DXGI_MAX_FPS").ok().and_then(|v| v.trim().parse::<f64>().ok()).filter(|f| *f > 0.0).map(|f| Duration::from_secs_f64(1.0 / f))
@@ -635,6 +636,9 @@ fn frame_period() -> Option<Duration> {
 
 /// `DXGI_PRESENT_TEST`: a present that shows nothing (the occlusion check), never waited for.
 const PRESENT_TEST: u32 = 0x1;
+
+/// `DXGI_PRESENT_ALLOW_TEARING`: refused with an interval.
+const PRESENT_ALLOW_TEARING: u32 = 0x200;
 
 thread_local! {
     /// In a paced present: a `Present` calling `Present1` through the vtable (DXVK) paced once.
@@ -660,7 +664,7 @@ unsafe extern "system" fn present1(swap: P, interval: u32, flags: u32, params: P
         return unsafe { orig(swap, interval, flags, params) };
     }
     cover_pending();
-    let _pacing = pace(flags);
+    let (_pacing, interval, flags) = pace(swap, interval, flags);
     let hr = unsafe { orig(swap, interval, flags, params) };
     if trace() {
         count_present(swap, interval, flags, hr);
@@ -692,7 +696,7 @@ unsafe extern "system" fn present(swap: P, interval: u32, flags: u32) -> HRESULT
         return unsafe { orig(swap, interval, flags) };
     }
     cover_pending();
-    let _pacing = pace(flags);
+    let (_pacing, interval, flags) = pace(swap, interval, flags);
     let orig: unsafe extern "system" fn(P, u32, u32) -> HRESULT = unsafe { std::mem::transmute(PRESENT.load(Ordering::Relaxed)) };
     let hr = unsafe { orig(swap, interval, flags) };
     if trace() {
@@ -703,16 +707,20 @@ unsafe extern "system" fn present(swap: P, interval: u32, flags: u32) -> HRESULT
 
 /// Waits until one frame period after the previous present (sleep, then spin the last 2 ms;
 /// late frames do not pile up); a nested present (`Present` -> `Present1`) and a test present
-/// not waited for. The guard is held across the original present.
+/// not waited for. The guard is held across the original present, made with the interval and
+/// flags returned (the game's, or `WAL_VSYNC`'s: [`crate::vsync`]).
 #[must_use]
-fn pace(flags: u32) -> Pacing {
+fn pace(swap: P, interval: u32, flags: u32) -> (Pacing, u32, u32) {
     use std::sync::Mutex;
     use std::time::Instant;
     if PACING.with(|p| p.replace(true)) {
-        return Pacing(false);
+        return (Pacing(false), interval, flags);
     }
     static NEXT: Mutex<Option<Instant>> = Mutex::new(None);
-    if let Some(period) = frame_period().filter(|_| flags & PRESENT_TEST == 0) {
+    let vsync = flags & PRESENT_TEST == 0 && crate::vsync::on();
+    let (interval, flags) = if vsync { (crate::vsync::INTERVAL, flags & !PRESENT_ALLOW_TEARING) } else { (interval, flags) };
+    let period = frame_period().filter(|_| flags & PRESENT_TEST == 0);
+    if let Some(period) = period.filter(|&p| !vsync || !crate::vsync::paces(swap as usize, output_window(swap), p)) {
         let mut next = NEXT.lock().unwrap_or_else(|e| e.into_inner());
         let target = next.unwrap_or_else(Instant::now);
         let now = Instant::now();
@@ -729,7 +737,22 @@ fn pace(flags: u32) -> Pacing {
         let after = Instant::now();
         *next = Some(if target + period > after { target + period } else { after + period });
     }
-    Pacing(true)
+    (Pacing(true), interval, flags)
+}
+
+/// The swap chain's window (0: none), the last one's kept.
+fn output_window(swap: P) -> usize {
+    static LAST: std::sync::Mutex<(usize, usize)> = std::sync::Mutex::new((0, 0));
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.0 != swap as usize {
+        // IDXGISwapChain::GetDesc: DXGI_SWAP_CHAIN_DESC, OutputWindow after 44 bytes (aligned)
+        const GET_DESC: usize = 12;
+        let mut desc = [0usize; 16];
+        let get: unsafe extern "system" fn(P, *mut usize) -> HRESULT = unsafe { std::mem::transmute(*(*(swap as *const *const usize)).add(GET_DESC)) };
+        let ok = unsafe { get(swap, desc.as_mut_ptr()) } >= 0;
+        *last = (swap as usize, if ok { desc[44usize.div_ceil(size_of::<usize>())] } else { 0 });
+    }
+    last.1
 }
 
 /// `IDXGISwapChain::SetFullscreenState`: always windowed (the state asked for kept for

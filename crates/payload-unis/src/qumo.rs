@@ -13,7 +13,7 @@
 //!   every 50 ms without one): `AA`, byte 1 the operator's buttons (bit 2 test, 1 service,
 //!   0 reset: the operator menu's selection and move), byte 2 each gun's buttons (P1 / P2 bits: 7 / 6 coin, 5 / 4 big button,
 //!   3 / 2 trigger and start, 1 / 0 emergency stop), byte 3 bits 7 / 6 the change of
-//!   weapon, then for each gun three bytes (P1 5..7, P2 8..10): x's low byte, y's low byte,
+//!   weapon and bits 5-4 the way the steering wheel turns (1, 2), byte 4 its speed, then for each gun three bytes (P1 5..7, P2 8..10): x's low byte, y's low byte,
 //!   x's high nibble (bits 4..7) and y's (bits 0..3). The game counts a coin on each press.
 //! - **Aim.** 12 bits, 0..4095 across the picture from its bottom left (y up); the game maps it through
 //!   its calibration (`Assets/config/game/excel_data/jiaoqiang.csv`: the profile's, 0..4095,
@@ -24,7 +24,7 @@
 //!
 //! - **Free play.** `WAL_UNIS_FREEPLAY`: the operator's setting in the game's saved settings.
 //!
-//! Natives: `trigger big change coin stop` (each gun), `test service reset` (the operator's).
+//! Natives: `trigger big change coin stop` (each gun), `left right` (the wheel), `test service reset` (the operator's).
 
 use std::ffi::c_char;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -55,6 +55,9 @@ enum Native {
     Change,
     Coin,
     Stop,
+    /// The steering wheel turned left, right (either player's).
+    Left,
+    Right,
     /// An operator's button: its bit of byte 1.
     Operator(u8),
 }
@@ -65,6 +68,8 @@ const NATIVES: &[(&str, Native)] = &[
     ("change", Native::Change),
     ("coin", Native::Coin),
     ("stop", Native::Stop),
+    ("left", Native::Left),
+    ("right", Native::Right),
     ("test", Native::Operator(2)),
     ("service", Native::Operator(1)),
     ("reset", Native::Operator(0)),
@@ -77,6 +82,8 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("b2", "big"),
     ("b3", "change"),
     ("coin", "coin"),
+    ("left", "left"),
+    ("right", "right"),
     // the operator menu: test opens it, reset moves, service selects
     ("test", "test"),
     ("service", "service"),
@@ -92,10 +99,38 @@ fn map() -> &'static ButtonMap<Native> {
 /// Each gun's last place on the picture (kept while it points off it), 0..4095.
 static AIM: Mutex<[(u16, u16); PLAYERS]> = Mutex::new([(2048, 2048); PLAYERS]);
 
+/// The wheel's speed (byte 4) while turned: the game counts speed * 0.001 turns each 7 ms, its
+/// prompts one turn in 0.33 s at least, or 40 in 4 s.
+const WHEEL_SPEED: u8 = 0xFF;
+
+/// The wheel's directions (byte 3, bits 4-5: 1 or 2) the game takes as left and right: its
+/// `config/config_cehua.txt` (the dumps' swaps them, a cabinet's wheel).
+fn ways() -> (u8, u8) {
+    static WAYS: OnceLock<(u8, u8)> = OnceLock::new();
+    *WAYS.get_or_init(|| {
+        let path = std::env::current_exe().ok().map(|e| e.with_file_name("config/config_cehua.txt"));
+        let config = path.and_then(|p| std::fs::read(p).ok()).unwrap_or_default();
+        wheel_ways(&String::from_utf8_lossy(&config))
+    })
+}
+
+fn wheel_ways(config: &str) -> (u8, u8) {
+    let way = |key: &str, default: u8| {
+        let value = config.lines().find_map(|l| l.split_once('=').filter(|(k, _)| k.trim() == key));
+        match value.map(|(_, v)| v.trim()) {
+            Some("LEFT") => 1,
+            Some("RIGHT") => 2,
+            _ => default,
+        }
+    };
+    (way("WHEEL_L_WAY", 1), way("WHEEL_R_WAY", 2))
+}
+
 /// The board's input report.
 fn report() -> [u8; REPORT] {
     let mut r = [0u8; REPORT];
     r[0] = 0xAA;
+    let mut wheel = None;
     let mut aim = AIM.lock().unwrap();
     for (player, aim) in aim.iter_mut().enumerate() {
         let shift = player as u8;
@@ -105,6 +140,8 @@ fn report() -> [u8; REPORT] {
             Native::Trigger => r[2] |= 0x08 >> shift,
             Native::Stop => r[2] |= 0x02 >> shift,
             Native::Change => r[3] |= 0x80 >> shift,
+            Native::Left => wheel = Some(ways().0),
+            Native::Right => wheel = Some(ways().1),
             Native::Operator(bit) if player == 0 => r[1] |= 1 << bit,
             Native::Operator(_) => {}
         });
@@ -116,6 +153,10 @@ fn report() -> [u8; REPORT] {
         r[at] = aim.0 as u8;
         r[at + 1] = aim.1 as u8;
         r[at + 2] = ((aim.0 >> 8) as u8) << 4 | (aim.1 >> 8) as u8;
+    }
+    if let Some(way) = wheel {
+        r[3] |= way << 4;
+        r[4] = WHEEL_SPEED;
     }
     r
 }
@@ -390,6 +431,12 @@ mod tests {
     fn path_is_ours() {
         assert!(PATH.contains("wal-qumo"));
         assert!(ours(HANDLE_BASE) && !ours(0x100));
+    }
+
+    #[test]
+    fn wheel_config() {
+        assert_eq!(wheel_ways("A = 1\r\nWHEEL_L_WAY = RIGHT\r\nWHEEL_R_WAY = LEFT\r\n"), (2, 1));
+        assert_eq!(wheel_ways("//WHEEL_L_WAY = RIGHT"), (1, 2));
     }
 
     #[test]
