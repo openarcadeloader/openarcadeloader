@@ -48,9 +48,9 @@ options:
       - key: WAL_DENSHA_LEVER_AXIS
         label: Lever axis
         kind: choice
-        choices: ["", ry, "-ry"]
+        choices: ["", zuiki, ry, "-ry"]
         description: >-
-          ry / -ry: the right stick, its
+          zuiki: a ZUIKI MasCon, each notch its own position. ry / -ry: the right stick, its
           travel over the 15 positions. Empty: Up / Down or the right stick move it one
           position per push, again while held.
 

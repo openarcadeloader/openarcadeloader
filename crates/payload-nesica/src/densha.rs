@@ -18,14 +18,18 @@
 //!
 //! The master controller is a lever with 15 positions: emergency brake, brakes B8 to B1,
 //! neutral, power P1 to P5. `power` / `brake` move it one position, `neutral` / `emergency`
-//! jump there, and the right stick steps it too. The grip button is held by itself with any power.
-//! `WAL_DENSHA_LEVER_AXIS` (`ry`, `-ry`...) follows an axis instead, its travel shared evenly.
+//! jump there, and the right stick steps it too. The grip button is held by itself with any power. `WAL_DENSHA_LEVER_AXIS` follows an axis
+//! instead: `zuiki` (a ZUIKI MasCon, its own notches), or `ly`, `-ry`... (travel shared evenly).
 //!
 //! Natives for `WAL_MAP`: `power brake neutral emergency horn horn2 grip select enter test
 //! service coin tap`.
 //!
 //! The touch panel is the mouse's, or a gamepad touchpad's (`input.touch`): the finger moves the
 //! pointer over the panel, `tap` (the touchpad pressed) clicks it.
+//!
+//! Credits, what this was learned from:
+//! * the Train Controller Database by marcriera (traincontrollerdb.marcriera.cat/hardware/zkns001):
+//!   the ZUIKI MasCon's handle values;
 
 use std::ffi::{CStr, c_void};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -179,13 +183,38 @@ impl Lever {
     }
 }
 
-/// `WAL_DENSHA_LEVER_AXIS`: the axis, true: inverted.
-fn lever_axis(value: &str) -> Option<(Axis, bool)> {
+/// The ZUIKI one-handle MasCon's handle axis at each position, EB to P5, as its HID report's byte
+/// (traincontrollerdb.marcriera.cat/hardware/zkns001): N in the middle, the steps uneven.
+const ZUIKI: [u8; 15] = [
+    0x00, 0x05, 0x13, 0x20, 0x2E, 0x3C, 0x49, 0x57, 0x65, 0x80, 0x9F, 0xB7, 0xCE, 0xE6, 0xFF,
+];
+
+/// The ZUIKI's position nearest to its axis as the loader reads it (byte * 257 - 32768).
+fn zuiki_position(value: i16) -> usize {
+    let byte = (i32::from(value) + 32768) / 257;
+    (0..ZUIKI.len())
+        .min_by_key(|&i| (i32::from(ZUIKI[i]) - byte).abs())
+        .unwrap_or(NEUTRAL)
+}
+
+/// `WAL_DENSHA_LEVER_AXIS`.
+#[derive(Clone, Copy)]
+enum LeverAxis {
+    /// A ZUIKI MasCon on the left stick: its own notches.
+    Zuiki,
+    /// An axis, its travel shared evenly; true: inverted.
+    Even(Axis, bool),
+}
+
+fn lever_axis(value: &str) -> Option<LeverAxis> {
     let value = value.trim();
+    if value.eq_ignore_ascii_case("zuiki") {
+        return Some(LeverAxis::Zuiki);
+    }
     let (name, invert) = value
         .strip_prefix('-')
         .map_or((value, false), |n| (n, true));
-    Axis::from_name(name).map(|a| (a, invert))
+    Axis::from_name(name).map(|a| LeverAxis::Even(a, invert))
 }
 
 /// The position of an axis value: its whole travel over the lever's.
@@ -580,12 +609,13 @@ fn switches() -> (u32, bool) {
     }
     touch_panel(tap);
     let mut lever = LEVER.lock().unwrap();
-    static AXIS: OnceLock<Option<(Axis, bool)>> = OnceLock::new();
+    static AXIS: OnceLock<Option<LeverAxis>> = OnceLock::new();
     let axis = AXIS
         .get_or_init(|| lever_axis(&std::env::var("WAL_DENSHA_LEVER_AXIS").unwrap_or_default()));
     let stick = wal_payload_common::input(0);
     match *axis {
-        Some((axis, invert)) => {
+        Some(LeverAxis::Zuiki) => lever.position = zuiki_position(stick.axis(Axis::LeftY)),
+        Some(LeverAxis::Even(axis, invert)) => {
             let value = stick.axis(axis);
             lever.position = axis_position(if invert {
                 value.saturating_neg()
@@ -829,5 +859,13 @@ mod tests {
         assert!(holds_grip(NEUTRAL, 2000));
         assert!(holds_grip(NEUTRAL + 1, 0));
         assert!(!holds_grip(NEUTRAL - 4, 0));
+    }
+
+    #[test]
+    fn a_zuiki_notch_is_its_position() {
+        for (position, byte) in ZUIKI.iter().enumerate() {
+            let value = (i32::from(*byte) * 257 - 32768) as i16;
+            assert_eq!(zuiki_position(value), position);
+        }
     }
 }
