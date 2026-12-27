@@ -38,7 +38,7 @@ env:
   WAL_DENSHA_SCREENS: cockpit
   # the game's free play, written into its hardware save: 1 on, 0 off
   WAL_DENSHA_FREEPLAY: "0"
-  # one screen's size: 1280x720, 1920x1080, 2560x1440; "" the dump's own
+  # one screen's size (WxH, 16:9): 960x540 to 3840x2160, e.g. 1280x720, 1920x1080, 2560x1440; "" the dump's own
   WAL_DENSHA_RESOLUTION: ""
 
 options:
@@ -65,10 +65,10 @@ options:
       - key: WAL_DENSHA_RESOLUTION
         label: Resolution (each screen)
         kind: choice
-        choices: ["", 1280x720, 1920x1080, 2560x1440]
+        choices: ["", 960x540, 1280x720, 1600x900, 1920x1080, 2240x1260, 2560x1440, 3200x1800, 3840x2160]
         description: >-
           The size the game draws each of its four screens at; empty: the dump's own setting
-          (1920x1080). Lower runs faster, higher is sharper.
+          (1920x1080). Lower runs faster, higher is sharper (3840x2160 is a 7680x4320 picture: very heavy).
   - title: Master controller
     options:
       - key: WAL_DENSHA_LEVER_AXIS
