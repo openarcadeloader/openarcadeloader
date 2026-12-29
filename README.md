@@ -551,7 +551,6 @@ as EmulationStation does (120 s), checked for attract mode at full screen or its
 | `wacky-races` | Wacky Races | typex | works (user: controls, start, view); cabinet link across PCs | runs: attract mode / title screen | attract mode (2026-12-16) | cabinet link | lamps (JVS) | not in the test |  |
 | `battle-gear-4` | Battle Gear 4 | typex | works (user: 100%); cabinet link across PCs | runs: attract mode / title screen | attract mode (2026-12-16) | cabinet link | lamps (JVS) | not in the test |  |
 | `battle-gear-4-tuned` | Battle Gear 4 Tuned | typex | works (user: wheel, pedals, buttons, intro, music, coins), test menu; cabinet link across PCs | runs: attract mode / title screen | attract mode (2026-12-16) | cabinet link | lamps (JVS) | not in the test |  |
-| `battle-gear-4-tuned-pro` | Battle Gear 4 Tuned (professional) | typex | works (user: H shifter, clutch, coins in the I/O test); cabinet link across PCs | runs: attract mode / title screen | attract mode (2026-12-16) | cabinet link | lamps (JVS) | not in the test |  |
 | `harikiri-professional-baseball` | Harikiri Professional Baseball | typex | works (user: 100%), offline mode, touch = mouse or gun with a pointer dot, free play (start) | runs: attract mode / title screen | attract mode (2026-12-16) |  | lamps (JVS) | not in the test |  |
 | `fast-and-furious` | The Fast and the Furious | rawthrills | works (user: 100%) | runs: attract mode / title screen | attract mode (2026-12-15) |  |  | not in the test |  |
 | `fast-and-furious-drift` | The Fast and the Furious Drift | rawthrills | works (user: 100%) | runs: attract mode / title screen | attract mode (2026-12-15) |  |  | not in the test |  |
@@ -1058,4 +1057,3 @@ Thanks to these projects, used as documentation and implementation references:
   * gamescope: https://github.com/ValveSoftware/gamescope
   * dgVoodoo2: https://dege.freeweb.hu/dgVoodoo2/
   * ReShade: https://reshade.me
-

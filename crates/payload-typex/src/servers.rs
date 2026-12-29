@@ -6,6 +6,10 @@
 //! it), each started by the game's payload in its own folder, without a window, ended with the
 //! game: with the payload as a helper ([`wal_payload_common::helper`]), the cabinet's drives
 //! redirected for them too (Usagi's daemons read `d:/config/gameconf.txt`).
+//!
+//! `WAL_TYPEX_SERVERS_WAIT=<port>`: the game goes on only when a server listens on that local TCP port
+//! (up to 20 s): the game connects to its lobby at once, and fails (a null pointer in its error
+//! handling) when the daemons are not up yet, as the cabinet launcher starts them first.
 
 use std::path::Path;
 
@@ -19,5 +23,17 @@ pub(crate) fn init() {
         if helper::spawn(&dir, program, args) {
             log!("servers: {entry} started");
         }
+    }
+    if let Some(port) = std::env::var("WAL_TYPEX_SERVERS_WAIT").ok().and_then(|p| p.trim().parse::<u16>().ok()) {
+        let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_secs(20) {
+            if std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(200)).is_ok() {
+                log!("servers: port {port} listening after {} ms", start.elapsed().as_millis());
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        log!("servers: port {port} not listening after 20 s");
     }
 }

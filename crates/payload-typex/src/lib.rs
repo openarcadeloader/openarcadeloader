@@ -48,6 +48,7 @@ mod kon_cards;
 mod mahjong;
 mod medal;
 mod punch;
+mod memstatus;
 mod servers;
 mod sram;
 mod switcher;
@@ -64,12 +65,19 @@ use wal_payload_common::{drive, log, patches};
 use windows_sys::Win32::Foundation::{HINSTANCE, TRUE};
 use windows_sys::Win32::System::SystemServices::DLL_PROCESS_ATTACH;
 
+/// The folder of the game's `D:\` data: `WindowsLoader`; Battle Gear 4 Tuned's professional cabinet
+/// (`WAL_TYPEX_BG4_PRO=1`) keeps its own settings (the cabinet type, calibration) in `WindowsLoader\pro`:
+/// the game quits when the saved cabinet does not match the boards found.
+fn ddrive_default() -> &'static str {
+    if std::env::var("WAL_TYPEX_BG4_PRO").is_ok_and(|v| v.trim() == "1") { "WindowsLoader\\pro" } else { "WindowsLoader" }
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved: *mut c_void) -> i32 {
     // a program of the game folder the game started (payload-common helper.rs): only the
     // cabinet's drives
     if reason == DLL_PROCESS_ATTACH && wal_payload_common::helper::attach("typex helper") {
-        wal_payload_common::drive::init("WAL_TYPEX_DDRIVE", "WindowsLoader");
+        wal_payload_common::drive::init("WAL_TYPEX_DDRIVE", ddrive_default());
         return 1;
     }
     if reason == DLL_PROCESS_ATTACH {
@@ -82,7 +90,7 @@ pub extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved: *mut c
         patches::apply();
         // NESiCAxLive games on Type X read the NESiCA launcher's settings at start
         wal_payload_common::nesica_registry::init_if_set();
-        drive::init("WAL_TYPEX_DDRIVE", "WindowsLoader");
+        drive::init("WAL_TYPEX_DDRIVE", ddrive_default());
         wal_payload_common::jvs_board::init("COM2");
         // the JVS touch screen's pointer (the gun games draw their own crosshairs)
         if std::env::var("WAL_TYPEX_JVS_TOUCH").is_ok() {
@@ -119,6 +127,7 @@ pub extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved: *mut c
         sram::init();
         hl2ac::init();
         servers::init();
+        memstatus::init();
         wal_payload_common::vfw::init();
         // Taito crypto service (KOF XIII Climax): only for a profile naming its key
         if wal_payload_common::crypto::key_configured() {

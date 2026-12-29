@@ -21,6 +21,10 @@ env:
   # It also reads the PC mouse through DirectInput (a second touch at the cursor for each
   # click): fake DirectInput without devices.
   WAL_DINPUT_DISABLE: "1"
+  # The game runs from the root of E: (as on the cabinet): its audio binder copies a path into a
+  # 127 character buffer (strcpy_s, game.exe+0x1BEBD0) and aborts (0xc0000409) when the game's
+  # folder path is longer, as the run folders of a deep Windows install are.
+  WAL_GAME_DRIVE: E
   # Known patch: the game's own writes of the touch position (Y, X) are removed, the
   # payload's stay.
   WAL_PATCHES: "0x2597E9:9090909090,0x2597FF:909090909090"

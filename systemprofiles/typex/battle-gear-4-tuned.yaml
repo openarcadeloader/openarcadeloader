@@ -5,8 +5,9 @@ name: Battle Gear 4 Tuned
 
 # Cabinet: wheel (steering board on COM1), pedals, SHIFT UP / SHIFT DOWN (sequential shifter,
 # JVS buttons 2 / 3), VIEW, HAZARD, OVER TAKE (JVS up, down, left), SIDE BRAKE (button 1), KEY
-# switch (right) and key reader (the player's key id, payload jvs.rs). The professional
-# cabinet (wide monitor, H shifter, clutch): battle-gear-4-tuned-pro.yaml.
+# switch (right) and key reader (the player's key id, payload jvs.rs). The
+# option "Professional cabinet" switches to the professional cabinet (second I/O board, H shifter,
+# clutch; its settings in WindowsLoader/pro).
 # Virtual stick: wheel lx, pedals accel/brake, b1 SHIFT UP, b2 SHIFT DOWN, b3 VIEW, b4 HAZARD,
 # b5 OVER TAKE, b6 SIDE BRAKE, b7 KEY. The stick directions are not cabinet inputs.
 native_map:
@@ -43,6 +44,28 @@ input:
       KEY_RIGHT: lx
       KEY_UP: accel
       KEY_DOWN: brake
+      KEY_V: ry
+    p2:
+      KEY_KP7: b1
+      KEY_KP1: b2
+      KEY_KP8: b3
+      KEY_KP2: b4
+      KEY_KP9: b5
+      KEY_KP3: b6
+    p4:
+      KEY_KP8: none
+      KEY_KP2: none
+      KEY_KP4: none
+      KEY_KP6: none
+      KEY_KP0: none
+      KEY_KPDOT: none
+      KEY_KPENTER: none
+
+initial_files:
+  # Professional cabinet (option below): its settings file, the cabinet type and the pedal calibration with
+  # the clutch (without it the game draws the wide layout small in a corner). Its own folder, the
+  # normal cabinet keeps WindowsLoader. Installed when missing, the game keeps its changes in it.
+  WindowsLoader/pro/config.bin: systemprofiles/typex/files/battle-gear-4-tuned-pro/config.bin
 
 env:
   # Wheel position from the steering board on COM1 (inverted: 0 = full left here).
@@ -56,8 +79,11 @@ env:
   WAL_TYPEX_FFB: battle-gear-4
   # cabinets on other PCs (the GUI's Common options): off, alone
   WAL_LINK: "0"
-  # Gas and brake on JVS analog channels 3 and 4 (its I/O test).
-  WAL_TYPEX_JVS_ANALOG_INPUTS: ",,,accel,brake"
+  # Gas, brake and clutch on JVS analog channels 3, 4 and 6 (clutch: the right stick's lower half, 0
+  # at rest; only the professional cabinet reads it).
+  WAL_TYPEX_JVS_ANALOG_INPUTS: ",,,accel,brake,,+ry"
+  # Professional cabinet (option below): the second I/O board (H shifter, clutch), no wide monitor patch.
+  WAL_TYPEX_BG4_PRO: "0"
   # Key reader (Taito JVS commands of the main board).
   WAL_TYPEX_JVS_LAYOUT: battle-gear
   # The cabinet runs it from the root of E: and it finds its data from the current
@@ -73,8 +99,9 @@ env:
   # first, the second staying 0 (0x1F4C3E: no branch to the normal type, 0x1F4C4B: stores edi,
   # 0 there).
   WAL_PATCHES: "0x2837E0:6A606828AC7C00,0xCBCB8:8B8481940000008B4004,0x1F21B0:C20400,\
-    0x57ACE:896814C740080000803F83C108EB0A,0x57AE7:E91B040000,0x57F01:E9C8FBFFFF90,\
-    0x1F4C3E:9090,0x1F4C4B:89BEE0040000"
+    0x57ACE:896814C740080000803F83C108EB0A,0x57AE7:E91B040000,0x57F01:E9C8FBFFFF90"
+  # Normal cabinet only (WAL_TYPEX_BG4_PRO off): the wide monitor patches below.
+  WAL_PATCHES_UNLESS: "WAL_TYPEX_BG4_PRO:0x1F4C3E:9090,0x1F4C4B:89BEE0040000"
   # Always windowed, 1360x768 (wide monitor): that back buffer stretched to a screen-sized
   # borderless window.
   WAL_D3D9_WINDOWED_SIZE: 1360x768
@@ -100,8 +127,21 @@ controls:
   b5: Overtake
   b6: Side Brake
   b7: Key
+  ry: Clutch
+  '-ry': none
+  '+ry': 'Clutch (digital)'
 
 options:
+  - title: Cabinet
+    options:
+      - key: WAL_TYPEX_BG4_PRO
+        label: Professional cabinet
+        kind: bool
+        description: >-
+          off: the normal cabinet (wide monitor, no clutch). on: the professional cabinet, a second
+          I/O board with the 6-speed H shifter (keypad 7 1 8 2 9 3 = gears 1-6, or a shifter
+          device as player 2) and the clutch pedal (V, or the right stick down); the transmission
+          is chosen per race (AT, sequential, 6MT). The first start asks for the pedal calibration.
   - title: Force feedback
     options:
       - key: WAL_TYPEX_FFB_MODE

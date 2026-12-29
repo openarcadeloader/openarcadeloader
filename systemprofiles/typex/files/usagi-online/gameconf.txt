@@ -1,7 +1,7 @@
 FACTORYSETTING FALSE  
 MASTER 0              
 CREDIT 1              
-COIN 2                
+COIN 1                
 CONTON 1              
 CONTCOIN 1            
 CLOSEON 0             

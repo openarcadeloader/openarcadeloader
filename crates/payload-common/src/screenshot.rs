@@ -14,6 +14,8 @@
 //!   buffer size of a fullscreen device made borderless (its picture scaled to the screen).
 //! * `WAL_D3D9_RESET_SKIP=1`: a windowed `Reset` to a back buffer no larger than the device's not
 //!   done ([`reset_skipped`]).
+//! * `WAL_D3D9_ADAPTERS=<n>`: at most n adapters reported (`1`: a game that opens a window and a
+//!   device per adapter plays on the first screen only).
 //! * `WAL_D3D9_FULLSCREEN=1`: windowed devices are created (and reset) fullscreen instead,
 //!   with the same back buffer size, for games that only run in a window under Wine (not the
 //!   tiny devices, under 64x64, of a video renderer).
@@ -136,6 +138,7 @@ const SURF_LOCK_RECT: usize = 13;
 const SURF_UNLOCK_RECT: usize = 14;
 const RELEASE: usize = 2;
 const D3D_GET_DEVICE_CAPS: usize = 14;
+const D3D_GET_ADAPTER_COUNT: usize = 4;
 const DEV_GET_DEVICE_CAPS: usize = 7;
 const DEV_CREATE_TEXTURE: usize = 23;
 const DEV_SET_VIEWPORT: usize = 47;
@@ -188,6 +191,7 @@ static ORIG_GET_PROC_ADDRESS: AtomicUsize = AtomicUsize::new(0);
 static ORIG_CREATE_QUERY: AtomicUsize = AtomicUsize::new(0);
 static ORIG_QUERY_GET_DATA: AtomicUsize = AtomicUsize::new(0);
 static ORIG_D3D_CAPS: AtomicUsize = AtomicUsize::new(0);
+static ORIG_ADAPTER_COUNT: AtomicUsize = AtomicUsize::new(0);
 static ORIG_MODE_COUNT: AtomicUsize = AtomicUsize::new(0);
 static ORIG_ENUM_MODES: AtomicUsize = AtomicUsize::new(0);
 static ORIG_DISPLAY_MODE: AtomicUsize = AtomicUsize::new(0);
@@ -635,6 +639,28 @@ unsafe fn fix_caps(caps: *mut u32) {
     }
 }
 
+/// `WAL_D3D9_ADAPTERS`: the most adapters the game sees.
+fn adapters_limit() -> Option<u32> {
+    std::env::var("WAL_D3D9_ADAPTERS").ok().and_then(|v| v.trim().parse::<u32>().ok()).filter(|n| *n >= 1)
+}
+
+/// `IDirect3D9::GetAdapterCount`, at most `WAL_D3D9_ADAPTERS` when set: a game that opens a window and a
+/// device per adapter (Taisen Hot Gimmick 5's "MultiHead" window) plays on the first screen only.
+unsafe extern "system" fn adapter_count(d3d: P) -> u32 {
+    let orig: unsafe extern "system" fn(P) -> u32 = unsafe { std::mem::transmute(ORIG_ADAPTER_COUNT.load(Ordering::Relaxed)) };
+    let real = unsafe { orig(d3d) };
+    match adapters_limit() {
+        Some(max) if max < real => {
+            static LOGGED: AtomicUsize = AtomicUsize::new(0);
+            if LOGGED.fetch_add(1, Ordering::Relaxed) == 0 {
+                log!("d3d9: {real} adapters reported as {max} (WAL_D3D9_ADAPTERS)");
+            }
+            max
+        }
+        _ => real,
+    }
+}
+
 unsafe extern "system" fn d3d_caps(d3d: P, adapter: u32, kind: u32, caps: *mut u32) -> HRESULT {
     let orig: unsafe extern "system" fn(P, u32, u32, *mut u32) -> HRESULT = unsafe { std::mem::transmute(ORIG_D3D_CAPS.load(Ordering::Relaxed)) };
     let hr = unsafe { orig(d3d, adapter, kind, caps) };
@@ -645,6 +671,16 @@ unsafe extern "system" fn d3d_caps(d3d: P, adapter: u32, kind: u32, caps: *mut u
         }
     } else if TRACE.load(Ordering::Relaxed) || POW2.load(Ordering::Relaxed) {
         unsafe { fix_caps(caps) };
+    }
+    // D3DCAPS9::NumberOfAdaptersInGroup (u32 #58): a multihead group of more adapters than allowed
+    // made the game ask for a group device (D3DCREATE_ADAPTERGROUP_DEVICE) with a head per adapter
+    if hr >= 0 {
+        if let Some(max) = adapters_limit() {
+            let group = unsafe { caps.add(58) };
+            if unsafe { *group } > max {
+                unsafe { *group = max };
+            }
+        }
     }
     hr
 }
@@ -1682,6 +1718,7 @@ unsafe extern "system" fn create9(sdk: u32) -> P {
         // its failures logged (Fruit Ninja FX on native Windows: "Required shader model isn't
         // supported", its GetDeviceCaps failed); the caps changed with the trace / POW2 only
         unsafe { patch(d3d, D3D_GET_DEVICE_CAPS, d3d_caps as *const () as usize, &ORIG_D3D_CAPS) };
+        unsafe { patch(d3d, D3D_GET_ADAPTER_COUNT, adapter_count as *const () as usize, &ORIG_ADAPTER_COUNT) };
     }
     d3d
 }
@@ -1762,7 +1799,12 @@ unsafe fn wait_handling_sent_messages(ms: u64) {
 unsafe extern "system" fn create_device(d3d: P, adapter: u32, kind: u32, window: P, flags: u32, params: P, out: *mut P) -> HRESULT {
     let orig: unsafe extern "system" fn(P, u32, u32, P, u32, P, *mut P) -> HRESULT =
         unsafe { std::mem::transmute(ORIG_CREATE_DEVICE.load(Ordering::Relaxed)) };
+    if std::env::var_os("WAL_D3D9_ADAPTERS").is_some() {
+        log!("d3d9: CreateDevice adapter {adapter} type {kind} flags {flags:#x} focus window {window:?}");
+    }
     // D3DCREATE_MULTITHREADED
+    // D3DCREATE_ADAPTERGROUP_DEVICE: one head only (one set of presentation parameters)
+    let flags = if adapters_limit() == Some(1) { flags & !0x200 } else { flags };
     let flags = if MULTITHREADED.load(Ordering::Relaxed) { flags | 0x4 } else { flags };
     let flags = software_vertex(flags);
     FOCUS_WINDOW.store(window as usize, Ordering::Relaxed);

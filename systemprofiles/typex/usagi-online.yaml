@@ -5,7 +5,7 @@ system: typex
 name: Usagi - Yasei no Toupai Online
 
 # The cabinet's game.exe (it needs a launch.conf the dump lacks) starts the game, mjc.exe, with
-# the local message relay (bin/lmrd.exe) and lobby (bin/llb.exe) daemons, which the game connects
+# the local message relay (mr/bin/lmrd.exe) and lobby (lb/bin/llb.exe) daemons, which the game connects
 # to on TCP 52001 at boot: its network check screen never ends without them. mjc.exe is started
 # directly, the daemons by the payload, as game.exe does (WAL_TYPEX_SERVERS). The lobby reads the
 # cabinet settings on D: (master or slave): the daemons run with the payload as helpers, D:
@@ -16,7 +16,10 @@ drives:
 files:
   # The relay asks NESYS (nesys.taito.co.jp, gone) for its world relay host: a local one
   # instead (nothing answers, as NESYS: the game goes on offline), no request to the Internet.
+  mr/etc/lmrd.conf: systemprofiles/typex/files/usagi-online/lmrd.conf
+  # mjc.exe reads the daemons' settings from its own etc folder too
   etc/lmrd.conf: systemprofiles/typex/files/usagi-online/lmrd.conf
+  etc/lb.conf: systemprofiles/typex/files/usagi-online/lb.conf
 
 initial_files:
   # The game's default settings with FACTORYSETTING FALSE: a first boot otherwise starts with
@@ -25,13 +28,16 @@ initial_files:
   WindowsLoader/config/gameconf.txt: systemprofiles/typex/files/usagi-online/gameconf.txt
 
 env:
-  WAL_TYPEX_SERVERS: "bin/lmrd.exe --no_daemon;bin/llb.exe --no_daemon"
+  # game.exe is the cabinet launcher: it starts the daemons and mjc.exe, which the payload treats as
+  # the game (the full payload, not a helper). launch.conf uses E:\ paths.
+  WAL_GAME_DRIVE: E
+  WAL_HELPER_PROMOTE: mjc.exe
   # Japanese text
   WAL_ANSI_CODEPAGE: "932"
   WAL_FONT_CODEPAGE: "932"
   # Its network check waits 10800 frames (3 minutes) for the world relay (WMR) before going on
   # offline: 60 frames.
-  WAL_PATCHES: "0xD2866:3C000000"
+  WAL_PATCHES: "0xD2866:3C000000/302A0000"
   # The touch screen is the JVS screen position input (25): the raw values at the picture's
   # top left, top right, bottom left and bottom right corners with the game's default
   # calibration (gameconf.txt CENTERX/Y 3332/2748, CHANGEX/Y 1923/1939, no skew: x =
@@ -53,6 +59,9 @@ env:
 # touch is byte 3 bit 0x04 (button 14).
 native_map:
   b4: btn14
+  # Start touches too (a keyboard or pad without a pointer: the screen's centre; with free play
+  # on, Start also puts the credits in)
+  start: btn14
   b1: btn7
   b2: btn8
   b3: none
@@ -102,7 +111,7 @@ controls:
   b4: Touch the screen
   rx: Touch position (x)
   ry: Touch position (y)
-  start: none
+  start: Touch the screen (Start)
   coin: Coin
   service: Service
   test: Test

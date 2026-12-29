@@ -1,7 +1,7 @@
 # Half-Life 2: Survivor (Taito / Valve, Taito Type X, Source engine) - template, override
 # values in userprofiles/typex/half-life-2-survivor.yaml.
 system: typex
-name: "Half-Life 2: Survivor"
+name: "Half-Life 2: Survivor 2.0"
 
 # the dump ships Microsoft's Direct3D 9 runtime; survived.dll (loaded by its rebuilt hl2.exe)
 # opens a debug console window over the game
@@ -66,6 +66,9 @@ env:
   # native Windows: its bin\engine.dll and shaderapidx9.dll (the window, the device, the attract
   # movies) loaded by tier0 / vstdlib, whose LoadLibrary is not the game's: hooked as they load
   WAL_LATE_HOOKS_ALL: "1"
+  # The engine reads GlobalMemoryStatus (32-bit sizes, 0xFFFFFFFF with 4 GB or more free) as signed
+  # numbers: "Available memory less than 128MB!!! -1" and a crash. 1 GB reported at most.
+  WAL_MEMORY_LIMIT_MB: "1024"
   # NESYS card play with the GUI's NESiCA card when it has one (players saved in
   # WindowsLoader\nesys), else guest play
   WAL_NESICA_CARD: "1"

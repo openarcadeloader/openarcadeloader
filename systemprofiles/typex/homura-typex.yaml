@@ -1,0 +1,33 @@
+# Homura (Skonec, Taito Type X) - template, override values in
+# userprofiles/typex/homura-typex.yaml. The NESiCAxLive version is homura (nesica/homura.yaml).
+system: typex
+name: Homura (Type X)
+
+# Direct3D 8 game (DXVK d3d8), JVS I/O on COM2. A vertical shooter.
+# Music is DirectMusic: native DirectMusic + DirectSound + the GM DLS sound bank (as GigaWing
+# Generations and Chaos Breaker).
+tricks: [dmband, dmcompos, dmime, dmloader, dmscript, dmstyle, dmsynth, dmusic, dmusic32, dsound, dswave, dsdmo, gmdls]
+
+# Buttons Shot, Bomb = b1, b2 (default mapping).
+
+env:
+  # The vertical game's sideways 640x480 picture turned upright (a quarter turn
+  # counter-clockwise) and scaled to the screen's height, in a screen-sized swap chain of the
+  # payload's (rotate_d3d8.rs); "0": the picture as the game draws it (a portrait screen).
+  WAL_ROTATE: "270"
+
+options:
+  - title: Display
+    options:
+      - key: WAL_ROTATE
+        label: Rotation
+        kind: choice
+        choices: ["270", "90", "0"]
+        description: >-
+          270: the vertical game upright on a landscape screen. 90: turned the other way. 0: the
+          picture as the game draws it, for a screen turned on its side.
+
+# Control names (the GUI's mapping rows).
+controls:
+  b1: Shot
+  b2: Bomb

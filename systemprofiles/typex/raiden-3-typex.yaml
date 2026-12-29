@@ -10,6 +10,16 @@ name: Raiden III
 hide: [D3D9.dll, d3d11.dll, DDraw.dll]
 
 env:
+  # the dump's hex edits, done here over the original bytes only (another build is left alone): the cabinet's D: data paths pointed at the game folder's sv\ folder
+  WAL_PATCHES: "0xB606C:7376/643A,\
+    0xB607C:7376/643A,\
+    0xB608C:7376/643A,\
+    0xB609C:7376/643A,\
+    0xB6104:7376/643A,\
+    0xB6114:7376/643A,\
+    0xB61AC:7376/643A,\
+    0xB61BC:7376/643A,\
+    0xB621C:7376/643A"
   # The vertical game's sideways 640x480 picture turned upright (a quarter turn
   # counter-clockwise) in a screen-sized swap chain of the payload's (rotate_d3d9.rs), on any
   # landscape screen; not on a portrait one (a screen turned on its side), nor with "0".

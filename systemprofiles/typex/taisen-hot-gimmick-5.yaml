@@ -10,8 +10,25 @@ hide: [dinput8.dll]
 # coins and service/test. Tiles A-N on the keyboard's A-N; start and the calls from player 1:
 # start, b1-b5 = kan, pon, chi, reach, ron (keyboard 1, left Ctrl, left Alt, Space,
 # left Shift, Z, as MAME).
+initial_files:
+  # The settings the game reads at sv\Hg5.cfg (patched path, WAL_PATCHES below), the dump's own file:
+  # installed when missing, the game keeps its changes in it afterwards (test menu).
+  sv/Hg5.cfg: systemprofiles/typex/files/taisen-hot-gimmick-5/Hg5.cfg
+
 env:
+  # the dump's hex edits (the old patched game.exe, md5 ec10dc4a), done here over the original bytes only
+  # (another build is left alone): the window title "THG5" for the Japanese one (0x14539C), the
+  # cabinet's D: data paths: Hg5.cfg in sv\, income.log in the current folder
+  WAL_PATCHES: "0x14539C:5448473500000000000000000000000000000000/91CE90ED837A83628367834D837E8362834E8254,\
+    0x1453B8:7376/643A,\
+    0x146730:2E5C/643A"
   WAL_TYPEX_MAHJONG: hot-gimmick-5
+  # Windows launcher: its Direct3D 9 device is refused when made windowed (CreateDevice 0x8876086C,
+  # then "MTS system initialization failed"), with the old dump's title patch too: the game's own fullscreen.
+  WAL_D3D_BORDERLESS: "0"
+  # The game opens a "MultiHead" window and device on every Direct3D adapter (a second screen, with 2
+  # monitors): the first adapter only.
+  WAL_D3D9_ADAPTERS: "1"
 
 # Control names (the GUI's mapping rows).
 controls:

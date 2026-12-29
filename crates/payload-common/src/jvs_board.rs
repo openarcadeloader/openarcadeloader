@@ -493,7 +493,8 @@ pub fn init(default_port: &str) {
     let elevator_action = layout.trim() == "elevator-action";
     let gaia_attack = layout.trim() == "gaia-attack-4";
     let battle_gear = match layout.trim() {
-        "battle-gear" => Some(BattleGear::new(false)),
+        // `WAL_TYPEX_BG4_PRO=1` (a profile option): the professional cabinet with the same layout
+        "battle-gear" => Some(BattleGear::new(std::env::var("WAL_TYPEX_BG4_PRO").is_ok_and(|v| v.trim() == "1"))),
         "battle-gear-pro" => Some(BattleGear::new(true)),
         _ => None,
     };
@@ -751,9 +752,33 @@ fn analog_read(board: &Board, sticks: &[StickState; 4], channel: usize) -> u16 {
 
 /// The touch panel's raw position (x, y) of player 1's pointer: its place in the picture,
 /// bilinear between the panel's raw corners.
+/// `WAL_TYPEX_JVS_TOUCH_SCRIPT=<t>:<u>:<v>:<hold>;...` (tests): a touch at the picture's (u, v) (0..1) from
+/// `t` seconds after the first board command, held `hold` seconds, instead of a player's pointer.
+fn script_touch() -> Option<(f32, f32)> {
+    static SCRIPT: std::sync::OnceLock<Vec<[f32; 4]>> = std::sync::OnceLock::new();
+    static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+    let script = SCRIPT.get_or_init(|| {
+        std::env::var("WAL_TYPEX_JVS_TOUCH_SCRIPT")
+            .map(|v| {
+                v.split(';')
+                    .filter_map(|e| {
+                        let n: Vec<f32> = e.split(':').filter_map(|x| x.trim().parse().ok()).collect();
+                        (n.len() == 4).then(|| [n[0], n[1], n[2], n[3]])
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    });
+    if script.is_empty() {
+        return None;
+    }
+    let now = START.get_or_init(std::time::Instant::now).elapsed().as_secs_f32();
+    script.iter().find(|e| now >= e[0] && now < e[0] + e[3]).map(|e| (e[1], e[2]))
+}
+
 fn touch(c: &[f32; 8], stick: &StickState) -> (u16, u16) {
     let frac = |v: i16| (v as f32 + 32768.0) / 65535.0;
-    let (u, v) = crate::screenshot::to_picture(frac(stick.axis(Axis::RightX)), frac(stick.axis(Axis::RightY)));
+    let (u, v) = script_touch().unwrap_or_else(|| crate::screenshot::to_picture(frac(stick.axis(Axis::RightX)), frac(stick.axis(Axis::RightY))));
     let lerp = |a: f32, b: f32, t: f32| a + (b - a) * t;
     let at = |k: usize| lerp(lerp(c[k], c[k + 2], u), lerp(c[k + 4], c[k + 6], u), v);
     (at(0).round().clamp(0.0, 65535.0) as u16, at(1).round().clamp(0.0, 65535.0) as u16)
@@ -865,6 +890,9 @@ fn process(packet: &[u8]) -> Vec<u8> {
     players[0].0 |= board.held.0;
     players[0].1 |= board.held.1;
     players[0].4 |= board.held.2;
+    if script_touch().is_some() {
+        players[0].4 |= 0x04;
+    }
     if board.levers {
         levers(&mut players, &sticks[0]);
     }

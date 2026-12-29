@@ -298,6 +298,8 @@ fn real_main() -> Result<()> {
             #[cfg_attr(unix, allow(unused_mut))]
             let mut opts = RunOptions { dry_run: args.dry_run, no_input: args.no_input, headless: args.headless, debug: args.debug, no_bezel: args.no_bezel || std::env::var(NO_BEZEL_ENV).is_ok_and(|v| matches!(v.trim(), "1" | "true" | "on")), bezel: args.bezel.clone(), dump: dump()?.into(), instance: args.split_instance, in_image: None };
             let image = Path::new(dump()?);
+            // one launcher per game: a second launch of the same dump (same split screen instance) is refused
+            let _one_instance = if args.dry_run { None } else { Some(single_instance(dump()?, args.split_instance)?) };
             // split screen: an instance of the game per player, each a launcher of its own
             if args.split_instance.is_none() && !args.dry_run {
                 let profile = load()?;
@@ -337,6 +339,27 @@ fn real_main() -> Result<()> {
             }
             run(&instance(profile), &opts, script)
         }
+    }
+}
+
+/// A lock held for the life of the launcher: one per dump (and split screen instance), so the same
+/// game is not started twice (a second launch of it, from a frontend or by hand, ended with the
+/// game on screen twice). Released by the system when the launcher ends, however it ends.
+fn single_instance(dump: &str, instance: Option<u8>) -> Result<std::fs::File> {
+    use std::hash::{Hash, Hasher};
+    let path = std::fs::canonicalize(dump).unwrap_or_else(|_| PathBuf::from(dump));
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    (path.to_string_lossy().to_lowercase(), instance).hash(&mut h);
+    let file = std::fs::OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(std::env::temp_dir().join(format!("wal-launcher-{:016x}.lock", h.finish())))
+        .context("creating the single instance lock")?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(std::fs::TryLockError::WouldBlock) => bail!("{dump} is already running (one instance only)"),
+        Err(std::fs::TryLockError::Error(e)) => Err(e).context("single instance lock"),
     }
 }
 

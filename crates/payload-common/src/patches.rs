@@ -1,6 +1,10 @@
 //! Game code patches from the profile: `WAL_PATCHES=<rva>:<hex bytes>,...` written at
 //! `image base + rva` of the game executable, e.g. `0xFF0A0:B801000000C3` (return true).
-//! Keeps game-specific fixes out of the payload code.
+//! Keeps game-specific fixes out of the payload code. `<rva>:<new>/<old>` writes only over the
+//! `<old>` bytes (or where `<new>` already is): another build of the game is left alone.
+//!
+//! `WAL_PATCHES_UNLESS=<ENV>:<list>` adds a list applied only while the profile option `<ENV>` is
+//! not "1" (an on/off switch changing the game's code).
 //!
 //! `WAL_PATCHES_EXE=<file name>,...` limits them to those executables (the same program under
 //! two names: Harikiri Professional Baseball's launcher.exe, started again as game.exe): the
@@ -25,6 +29,14 @@ pub fn apply() {
         }
     }
     apply_list(&spec);
+    // `WAL_PATCHES_UNLESS=<ENV>:<list>`: applied unless the profile option `<ENV>` is "1"
+    if let Ok(v) = std::env::var("WAL_PATCHES_UNLESS") {
+        if let Some((key, list)) = v.split_once(':') {
+            if std::env::var(key.trim()).map_or(true, |on| on.trim() != "1") {
+                apply_list(list);
+            }
+        }
+    }
 }
 
 /// Applies a patch list in the `WAL_PATCHES` format to the process executable (and the
@@ -43,18 +55,41 @@ pub fn apply_list(spec: &str) {
             continue;
         };
         let rva = usize::from_str_radix(rva.trim_start_matches("0x"), 16);
-        let bytes: Option<Vec<u8>> =
-            (0..hex.len() / 2).map(|i| u8::from_str_radix(&hex[i * 2..i * 2 + 2], 16).ok()).collect();
+        // `<new>/<old>`: written only over those bytes (or when already there): another build
+        // of the game is left alone
+        let (hex, expect) = match hex.split_once('/') {
+            Some((new, old)) => (new, Some(old)),
+            None => (hex, None),
+        };
+        let bytes = parse_hex(hex);
         let (Ok(rva), Some(bytes)) = (rva, bytes) else {
             log!("patches: ignoring malformed '{item}'");
             continue;
         };
+        if let Some(old) = expect {
+            let Some(old) = parse_hex(old).filter(|o| o.len() == bytes.len()) else {
+                log!("patches: ignoring malformed '{item}'");
+                continue;
+            };
+            let at = base + rva;
+            let now = crate::crash::readable(at, bytes.len()).then(|| unsafe { std::slice::from_raw_parts(at as *const u8, bytes.len()) });
+            if now != Some(&old[..]) && now != Some(&bytes[..]) {
+                let hex = |b: Option<&[u8]>| b.map_or("unreadable".to_string(), |b| b.iter().map(|x| format!("{x:02x}")).collect());
+                log!("patches: +{rva:#x} skipped, found {} (expected {}), another build", hex(now), hex(Some(&old)));
+                continue;
+            }
+        }
         unsafe { write(base + rva, &bytes) };
         log!("patches: {} bytes at +{rva:#x}", bytes.len());
     }
     if !later.is_empty() {
         std::thread::spawn(move || patch_modules(later));
     }
+}
+
+fn parse_hex(hex: &str) -> Option<Vec<u8>> {
+    (hex.len() % 2 == 0).then_some(())?;
+    (0..hex.len() / 2).map(|i| u8::from_str_radix(hex.get(i * 2..i * 2 + 2)?, 16).ok()).collect()
 }
 
 unsafe fn write(at: usize, bytes: &[u8]) {
@@ -199,6 +234,13 @@ pub fn exe_name() -> String {
 #[cfg(test)]
 mod tests {
     use windows_sys::Win32::System::Memory::{MEM_RELEASE, MEM_RESERVE, PAGE_READWRITE, VirtualAlloc, VirtualFree};
+
+    #[test]
+    fn parses_hex() {
+        assert_eq!(super::parse_hex("7376"), Some(vec![0x73, 0x76]));
+        assert_eq!(super::parse_hex("737"), None);
+        assert_eq!(super::parse_hex("zz"), None);
+    }
 
     #[test]
     fn writes_only_where_pages_allow() {

@@ -15,6 +15,10 @@ hide: [dinput8.dll, D3D8.dll, D3D9.dll, DDraw.dll, D3DImm.dll, dxgi.dll]
 # Buttons Shot, Bomb = b1, b2 (default mapping).
 
 env:
+  # the dump's hex edits, done here over the original bytes only (another build is left alone): the cabinet's D: data paths pointed at the game folder's sv\ folder
+  WAL_PATCHES: "0x16E3A0:7376/643A,\
+    0x16EF04:7376/643A,\
+    0x16EF18:7376/643A"
   # The vertical game's sideways 640x480 picture turned upright (a quarter turn
   # counter-clockwise) and scaled to the screen's height, in a screen-sized swap chain of the
   # payload's (rotate_d3d8.rs); "0": the picture as the game draws it (a portrait screen).

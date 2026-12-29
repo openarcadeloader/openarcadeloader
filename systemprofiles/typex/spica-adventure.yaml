@@ -7,6 +7,11 @@ name: Spica Adventure
 
 # Buttons 1-3 = b1-b3 (default mapping).
 
+env:
+  # the dump's hex edits, done here over the original bytes only (another build is left alone): the cabinet's D: data paths pointed at the game folder's sv\ folder
+  WAL_PATCHES: "0x140368:7376/443A,\
+    0x140378:7376/643A"
+
 # Control names (the GUI's mapping rows).
 controls:
   b1: Attack

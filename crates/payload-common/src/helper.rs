@@ -39,6 +39,13 @@ use crate::log;
 const VAR: &str = "WAL_HELPER_PROCESS";
 const GAME_EXE: &str = "WAL_HELPER_GAME_EXE";
 
+/// This program is named by `WAL_HELPER_PROMOTE`.
+fn promoted() -> bool {
+    let Ok(list) = std::env::var("WAL_HELPER_PROMOTE") else { return false };
+    let Some(me) = std::env::current_exe().ok().and_then(|e| e.file_name().map(|n| n.to_string_lossy().to_lowercase())) else { return false };
+    list.split(',').any(|e| e.trim().to_lowercase() == me)
+}
+
 /// Whether this process is a helper.
 pub fn is_helper() -> bool {
     std::env::var(VAR).is_ok_and(|v| v.trim() == "1")
@@ -48,6 +55,12 @@ pub fn is_helper() -> bool {
 /// system adds its default drive and returns); `false` in the game.
 pub fn attach(name: &'static str) -> bool {
     if !is_helper() {
+        return false;
+    }
+    // `WAL_HELPER_PROMOTE=<exe>[,<exe>]`: this program of the game folder is the game itself (Usagi Online:
+    // the cabinet launcher `game.exe` starts `mjc.exe`): the full payload, as the game process.
+    if promoted() {
+        unsafe { std::env::remove_var(VAR) };
         return false;
     }
     init(name);

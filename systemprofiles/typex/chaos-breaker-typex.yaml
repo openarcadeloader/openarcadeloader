@@ -19,6 +19,10 @@ hide: [dinput8.dll]
 args: [-window]
 
 env:
+  # the dump's hex edits, done here over the original bytes only (another build is left alone): the cabinet's D: data paths pointed at the game folder's sv\ folder
+  WAL_PATCHES: "0x53748:7376/643A,\
+    0x53758:7376/643A,\
+    0x53768:7376/643A"
   WAL_WINDOW_POPUP: "1"
   WAL_WINDOW_SIZE: screen
 

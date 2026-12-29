@@ -12,6 +12,16 @@ hide: [d3d8.dll, d3d9.dll]
 # Buttons Shot, Bomb, Tension = b1-b3 (default mapping).
 
 env:
+  # the dump's hex edits, done here over the original bytes only (another build is left alone): 1024x768 32 bit instead of 640x480 16 bit, the cabinet's D: data paths pointed at sv\ or the current folder
+  WAL_PATCHES: "0x17FAC8:00040000C74424540003/80020000C7442454E001,\
+    0x17FAFC:20/10,\
+    0x21C624:2E5C/443A,\
+    0x227284:7376/443A,\
+    0x2273A4:2E5C/443A,\
+    0x2273B4:2E5C/443A,\
+    0x231728:7376/643A,\
+    0x231790:7376/643A,\
+    0x234C8C:2E5C/443A"
   # It creates a plain overlapped window (Windows adds a caption and border) for its
   # fullscreen Direct3D 8 device: only an empty frame was shown. Borderless popup window.
   WAL_WINDOW_POPUP: "1"
