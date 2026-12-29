@@ -1,0 +1,105 @@
+# Time Crisis 5 TC5200-1-NA (Bandai Namco, 2015, Unreal Engine 3, 64-bit; a later build than
+# time-crisis-5: the same payload, its own game id and saves) - template, override values in
+# userprofiles/namcoes3/time-crisis-5-na.yaml.
+system: namcoes3
+name: Time Crisis 5 (TC5200-1-NA)
+
+# The cabinet launcher RSLauncher.exe (card reader, projector, test menu) and the game it
+# starts both import the HASP library: the payload replaces both copies. One player per PC
+# (a cabinet side).
+payload_install: [hasp_windows_x64_105293.dll, TC5/Binaries/Win64/hasp_windows_x64_105293.dll]
+
+# The cabinet's save drives: test menu settings, bookkeeping, credits, rankings.
+drives:
+  f: F
+  g: G
+
+env:
+  # Banapass cards (the launcher's network and a built-in game server): off, work in progress
+  WAL_NAMCOES3_BANAPASS: "0"
+  # the cabinet has no crosshair: the common option, off by default
+  WAL_CROSSHAIR: "0"
+  # the cabinet side this PC plays: 1 or 2
+  WAL_NAMCOES3_PLAYSIDE: "1"
+  # the game's texts and voices: default (the launcher's) or a language
+  WAL_NAMCOES3_LANGUAGE: "default"
+  WAL_NAMCOES3_VOICE: "default"
+
+options:
+  - title: Game
+    options:
+      - key: WAL_NAMCOES3_PLAYSIDE
+        label: Player side
+        kind: choice
+        choices: ["1", "2"]
+        description: >-
+          The cabinet side this PC plays: 1 (left) or 2 (right). A single player is 1P (Luke
+          O'Neil) on side 1 and 2P (Marc Godart) on side 2: the right side's I/O board has its
+          Push10 switch on.
+      - key: WAL_NAMCOES3_LANGUAGE
+        label: Text language
+        kind: choice
+        choices: [default, english, japanese]
+        description: >-
+          The game's texts: English or Japanese (this dump has these two only). default: what the cabinet launcher asks for.
+      - key: WAL_NAMCOES3_VOICE
+        label: Voice language
+        kind: choice
+        choices: [default, english, japanese]
+        description: >-
+          The game's voices: English or Japanese. default: what the cabinet launcher asks for
+          (English).
+  - title: Network
+    options:
+      - key: WAL_NAMCOES3_BANAPASS
+        label: Banapass cards (experimental)
+        kind: bool
+        description: >-
+          The cabinet online with a built-in server and the Banapassport card on the reader
+          (card button, F4). Not finished: the card is read but the game does not load its
+          player yet. Off: offline play (network errors in the operator menu).
+
+input:
+  # the gun (or mouse) aims, its trigger shoots
+  guns_enabled: true
+  stick_as_dpad: false
+  gun:
+    offscreen: b6
+    # right click: the left pedal, middle click: the gun button, side buttons (back /
+    # forward, a lightgun's second button): the right pedal
+    BTN_RIGHT: b3
+    BTN_MIDDLE: b2
+    BTN_SIDE: b4
+    BTN_EXTRA: b4
+    BTN_2: b4
+  # the pedals on the keyboard, as the light gun pedal keys: C the left one, V the right one
+  # (besides the gun's buttons)
+  keyboard:
+    p1:
+      KEY_C: b7
+      KEY_V: b8
+
+# No start button on the cabinet: step on a pedal. Keyboard C / V: left / right pedal.
+controls:
+  lx: Gun aim (x)
+  ly: Gun aim (y)
+  b1: Trigger
+  b2: Gun button (weapon)
+  b3: Left pedal
+  b4: Right pedal
+  b5: Operator menu enter
+  b6: Gun off screen
+  b7: Left pedal
+  b8: Right pedal
+  up: Operator menu up
+  down: Operator menu down
+  start: Left pedal (start)
+  coin: Coin
+  service: Service
+  test: Test (operator menu)
+
+# The dump's engine config has the developer option AutoReloadChangedShaders=True (the earlier
+# dump: False): the engine then rebuilds shaders it thinks changed, and the dump has no
+# UE3ShaderCompileWorker.exe (a restart loop). Off.
+files:
+  TC5/Engine/Config/BaseEngine.ini: systemprofiles/namcoes3/files/time-crisis-5-na/BaseEngine.ini

@@ -2976,6 +2976,57 @@ Time Crisis 5 code. Unlike Lost Land Adventure the game, not the launcher, owns 
   code, type 0x101). The game's script then never calls `TCArcadeLoadTouchedPlayerData` (mode
   5, the launcher's LOAD_USER): the touch only shows an empty message. To find in the script
   (LZO-compressed `TimeCrisisGame.u`). Off: offline, 05-20 / 05-34 on the test menu.
+- **Builds.** The game executable exists in two builds, two game ids: `time-crisis-5` (the addresses above)
+  and `time-crisis-5-na` = TC5200-1-NA (own profile and saves; PE time stamp 0x55bb6093, `TimeCrisisGame-Win64-Shipping.exe` 25767424
+  bytes, `RSLauncher.exe` 3789312 bytes). The USB key enumeration is still at 0x20b0 and
+  the USIO and gun board go by imports. The code and data moved: the Bink movie patches and
+  the serial templates (`tc5.rs`, `Build`) are a table per build, chosen once at start from
+  the bytes of the first copy call (the movie patch rewrites that call, so a later look would
+  find no build); the new build's guards sit after the end of `.text` (0x107610c). The new build's
+  sites were found by byte patterns and checked in the disassembly (the copy function at
+  0x344f80 with its four calls, `GDynamicRHI` at 0x1842260 read by the render, end and clear
+  sites, the frame call 0x19e21a -> 0x19c350); the log shows the `patch bink ...` lines at
+  these addresses ("unknown game build" otherwise).
+  Two more differences of TC5200-1-NA, handled in its own profile and the payload:
+  - Its `Engine\Config\BaseEngine.ini` has the developer option `AutoReloadChangedShaders=True`
+    (the first dump: False). The engine then rebuilds shaders it finds changed (the run
+    directory's copies are newer files), and the dump has no `UE3ShaderCompileWorker.exe`:
+    the game asked for it within seconds, exited and was started again by the launcher, in a
+    loop (the launcher's boot stars `*`, `**`, `***` cycling on a black screen). The
+    profile's `files:` puts a copy of that ini with the option off in the run directory.
+  - Serial templates 0x1000 higher: the script's at 0x16f5330 `27372024****`, the built-in
+    one at 0x16f5350 `27371*2400**`, the HASP one at 0x16f5360 `2737212499**` (at the first
+    build's 0x16f4330 this build has other data, `fVNOuphkbs3U...`, read as a serial at first).
+    The script's template does not fit the fixed HASP serial `273721249900`, and the game
+    wants the USB key and the HASP to agree (`19-10 USB DONGLE ERROR 1` otherwise). Both
+    now answer `tc5::cabinet_serial()`: the HASP serial when it fits the template, else the
+    template with `*` as `0` (`273720240000` here). The first build is unchanged
+    (`273721249900`). In `RSLauncher.exe` (no game base) the HASP answers the fixed serial.
+  Loading takes 10-60 s before the Direct3D device exists (about 1.7 GB of packages), longer
+  with a cold disk cache: wait before calling it a black screen.
+- **Work area.** The windowed engine fits its window in the desktop's work area
+  (`SystemParametersInfoW(SPI_GETWORKAREA)`, `GetMonitorInfoW`'s `rcWork`): with the taskbar a
+  2453x1380 game on a 2560x1440 screen, the taskbar beside and under it. The game payload
+  answers the whole screen for both.
+- **Player side (`WAL_NAMCOES3_PLAYSIDE`, the Options tab).** The script decides the cabinet
+  side from the USIO switch Push10 (`TCArcadeIO.UpdateUSIO` -> `TCStaticDataObject.Data.
+  bIsRightAssy` -> `IsRightAssy` / `IsLeftAssy` / `Is1PAssy`): on, the right side, and a
+  single player is 2P (Marc Godart) instead of 1P (Luke O'Neil). Switch bits in the JVS order
+  of the others: Push1 0x200 (enter), Push2 0x100, Push3 0x800000 (gun button) ... Push10
+  0x10000. Side 2 sets that bit; both builds. The game's `-PLAYSIDE=` argument, the launcher's
+  LINK AS setting (`TC5AssySideData.bin`) and `GetPlayer`'s index `[this+0x114]` do not
+  change the solo player. (The script is `TimeCrisisGame.u`: LZO chunks, exports and names
+  read as UE3 packages.)
+- **Language (`WAL_NAMCOES3_LANGUAGE` texts, `WAL_NAMCOES3_VOICE` voices).** The launcher
+  starts the game with one of its lines (`-NOINI` alone in TC5200-1-NA: INT;
+  `-Language=JPN -voicelanguage=English(US)` in the first build, which has no JPN texts: INT
+  shown). The launcher payload replaces `-Language=` and / or `-voicelanguage=` in the game's
+  `CreateProcessW` command line; `default` leaves each. Texts: the first build INT, ESN, ITA,
+  KOR, POR, RUS, THA, IND (Spanish seen in the tutorial); TC5200-1-NA INT, JPN (Japanese
+  seen). Voices in both: English(US), Japanese. Each profile lists its own texts.
+- **Crosshair.** The common one (`WAL_CROSSHAIR`, off by default: the cabinet has none).
+  `WAL_NAMCOES3_DEBUG_KEYS=1` (no option) passes the keyboard and mouse to the game (its
+  debug keys) instead of hiding them.
 - **Not done.** Outputs (gun recoil, LEDs at 0x1420), Banapass cards (above), the cabinet link
   (2-player co-op: two PCs).
 

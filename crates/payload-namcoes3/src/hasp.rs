@@ -89,7 +89,10 @@ pub unsafe extern "C" fn hasp_read(_h: u32, file: u32, offset: u32, len: u32, bu
     out.fill(0);
     let mut mem = *memory();
     if crate::tc5::is_tc5() {
-        mem[0xD00..0xD0C].copy_from_slice(crate::tc5::HASP_SERIAL);
+        let serial = crate::tc5::cabinet_serial();
+        mem[0xD00..0xD0C].copy_from_slice(&serial);
+        static LOGGED_TC5: std::sync::Once = std::sync::Once::new();
+        LOGGED_TC5.call_once(|| log!("hasp: serial {}", String::from_utf8_lossy(&serial)));
     } else if crate::lla::is_lla() {
         mem[0xD00..0xD0C].copy_from_slice(&crate::lla::serial());
     } else if let Some(version) = crate::wmmt5::version() {
