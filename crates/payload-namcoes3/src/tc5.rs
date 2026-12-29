@@ -795,7 +795,18 @@ unsafe extern "system" fn create_process_w(app: *const u16, cmd: *mut u16, pa: u
     if !cmd.is_null() {
         let len = (0..).take_while(|&i| unsafe { *cmd.add(i) } != 0).count();
         let text = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(cmd, len) });
-        if let Some(args) = language_args().filter(|_| text.to_ascii_lowercase().contains("timecrisisgame")) {
+        if text.to_ascii_lowercase().contains("timecrisisgame") {
+            // the screen's size: the engine's settings file is shared by the dumps, and a
+            // dump whose settings version differs writes its defaults again (1920x1080) after
+            // `reset_saved_resolution`; the command line's ResX= / ResY= come after the file
+            unsafe extern "system" {
+                fn GetSystemMetrics(index: i32) -> i32;
+            }
+            let (w, h) = unsafe { (GetSystemMetrics(0), GetSystemMetrics(1)) };
+            let args = match language_args() {
+                Some(l) => format!("{l} ResX={w} ResY={h}"),
+                None => format!("ResX={w} ResY={h}"),
+            };
             let (new_text, new_voice) = (args.contains("-Language="), args.contains("-voicelanguage="));
             let kept: Vec<&str> = text
                 .split(' ')

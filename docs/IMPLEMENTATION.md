@@ -2963,7 +2963,11 @@ Time Crisis 5 code. Unlike Lost Land Adventure the game, not the launcher, owns 
   build's mouse binds `Fire`).
 - **Saved resolution.** UE3 keeps the window's last size as `ResX` / `ResY` in the prefix's
   `My Games\UnrealEngine3\TimeCrisisGame\Config\TimeCrisisSystemSettings.ini`: the game
-  payload sets them to the screen size at each start (a minimized window saved 160x31).
+  payload sets them to the screen size at each start (a minimized window saved 160x31). The
+  two dumps share that file, and a dump whose settings version differs writes its defaults
+  again after that (1920x1080, `Fullscreen=TRUE`: a 1920x1080 picture stretched to the
+  screen). The launcher payload also puts `ResX=` / `ResY=` (the screen's size) on the game's
+  command line, which the engine applies after the file.
 - **Banapass (`WAL_NAMCOES3_BANAPASS=1`, the Options tab, off by default: not finished).** The
   launcher's AMCUS `IAuth` is answered in-process (`amcus.rs`, the older layout: slots 6,
   4, 5, 14, 9, 13; identity SBVE / TC51 1.00, the HASP serial). The launcher puts `https://`
