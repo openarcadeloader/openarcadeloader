@@ -8,11 +8,6 @@ name: Time Crisis 5
 # (a cabinet side).
 payload_install: [hasp_windows_x64_105293.dll, TC5/Binaries/Win64/hasp_windows_x64_105293.dll]
 
-# The launcher keeps its ranking at C:\TCSaveData\RankingData.bin (a hard-coded path): in the
-# run directory instead, not on the PC's drive C:.
-c_folders:
-  TCSaveData: TCSaveData
-
 # The cabinet's save drives: test menu settings, bookkeeping, credits, rankings.
 drives:
   f: F

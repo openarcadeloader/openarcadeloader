@@ -933,6 +933,7 @@ pub(crate) fn attach(exe: &str, base: usize) {
         wal_payload_common::input_filter::init(module("mfc100u.dll"), |_| false);
         wal_payload_common::input_filter::messages(base);
         free_play();
+        rankings_to_saves();
         crate::bpreader::init("COM4", &[base]);
         crate::projector::init("COM1", &[base]);
         if std::env::var("WAL_NAMCOES3_BANAPASS").is_ok_and(|v| v == "1") {
@@ -959,6 +960,7 @@ pub(crate) fn attach(exe: &str, base: usize) {
     } else if exe.eq_ignore_ascii_case(GAME) {
         GAME_BASE.store(base, Ordering::Relaxed);
         reset_saved_resolution();
+        rankings_to_saves();
         frameless(base);
         whole_work_area(base);
         if side() == 2 {
@@ -1043,4 +1045,27 @@ fn free_play() {
             Err(e) => log!("tc5: {path}: {e}"),
         }
     }
+}
+
+/// The launcher's ranking is at a hard-coded `C:\TCSaveData\RankingData.bin`: in the game's folder
+/// of the saves folder (`WAL_SAVES_DIR`) instead, the game's and the launcher's file functions
+/// redirected. The dump's own `TCSaveData\RankingData.bin` (made by the earlier `c_folders`
+/// profile entry) is taken over once.
+fn rankings_to_saves() {
+    let Some(saves) = std::env::var("WAL_SAVES_DIR").ok().filter(|d| !d.trim().is_empty()) else { return };
+    let dir = std::path::Path::new(&saves).join("TCSaveData");
+    let dest = dir.join("RankingData.bin");
+    let _ = std::fs::create_dir_all(&dir);
+    if !dest.exists() {
+        let dump = std::env::var("WAL_DRIVES").ok().and_then(|d| {
+            d.split('|').find_map(|e| e.strip_prefix("F=").or_else(|| e.strip_prefix("f=")).map(std::path::PathBuf::from))
+        });
+        if let Some(old) = dump.and_then(|f| Some(f.parent()?.join("TCSaveData").join("RankingData.bin"))).filter(|p| p.is_file()) {
+            match std::fs::copy(&old, &dest) {
+                Ok(_) => log!("tc5: ranking taken over from {}", old.display()),
+                Err(e) => log!("tc5: ranking not taken over from {}: {e}", old.display()),
+            }
+        }
+    }
+    wal_payload_common::drive::redirect_file("C:\\TCSaveData\\RankingData.bin", &dest.display().to_string());
 }
