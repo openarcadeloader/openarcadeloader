@@ -9,12 +9,19 @@ name: Time Crisis 5 (TC5200-1-NA)
 # (a cabinet side).
 payload_install: [hasp_windows_x64_105293.dll, TC5/Binaries/Win64/hasp_windows_x64_105293.dll]
 
+# The launcher keeps its ranking at C:\TCSaveData\RankingData.bin (a hard-coded path): in the
+# run directory instead, not on the PC's drive C:.
+c_folders:
+  TCSaveData: TCSaveData
+
 # The cabinet's save drives: test menu settings, bookkeeping, credits, rankings.
 drives:
   f: F
   g: G
 
 env:
+  # credits are free (0: a coin per credit, the operator menu's price)
+  WAL_FREEPLAY: "1"
   # Banapass cards (the launcher's network and a built-in game server): off, work in progress
   WAL_NAMCOES3_BANAPASS: "0"
   # the cabinet has no crosshair: the common option, off by default
@@ -28,6 +35,12 @@ env:
 options:
   - title: Game
     options:
+      - key: WAL_FREEPLAY
+        label: Free play
+        kind: bool
+        description: >-
+          Credits are free: the cabinet's operator menu FREE PLAY is set at start. Off: a coin per
+          credit (the operator menu's price).
       - key: WAL_NAMCOES3_PLAYSIDE
         label: Player side
         kind: choice
@@ -41,7 +54,8 @@ options:
         kind: choice
         choices: [default, english, japanese]
         description: >-
-          The game's texts: English or Japanese (this dump has these two only). default: what the cabinet launcher asks for.
+          The game's texts: English or Japanese (this dump has these two only). default: what
+          the cabinet launcher asks for.
       - key: WAL_NAMCOES3_VOICE
         label: Voice language
         kind: choice
@@ -56,8 +70,8 @@ options:
         kind: bool
         description: >-
           The cabinet online with a built-in server and the Banapassport card on the reader
-          (card button, F4). Not finished: the card is read but the game does not load its
-          player yet. Off: offline play (network errors in the operator menu).
+          (card button, F4). The player account is made on the first card and kept.
+          Off: offline play (network errors in the operator menu).
 
 input:
   # the gun (or mouse) aims, its trigger shoots

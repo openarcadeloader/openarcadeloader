@@ -35,7 +35,17 @@ const GAME: &str = "TimeCrisisGame-Win64-Shipping.exe";
 
 /// The cabinet serial for the HASP check (template `2737212499**`).
 pub(crate) const HASP_SERIAL: &[u8; 12] = b"273721249900";
-const HASP_SERIAL_STR: &str = "273721249900";
+/// The serial the game's own dongle answers, for the network's cabinet (it must be the dongle's):
+/// the built-in template `27371*2400**` (`*` as 0) in TC5200-1-NA, the HASP one `2737212499**` in
+/// the earlier build. The launcher has no game code to look at: the game exe's PE time stamp.
+fn dongle_serial() -> &'static str {
+    const NA_STAMP: u32 = 0x55bb6093;
+    let stamp = std::fs::read("TC5/Binaries/Win64/TimeCrisisGame-Win64-Shipping.exe").ok().and_then(|d| {
+        let pe = u32::from_le_bytes(d.get(0x3C..0x40)?.try_into().ok()?) as usize;
+        Some(u32::from_le_bytes(d.get(pe + 8..pe + 12)?.try_into().ok()?))
+    });
+    if stamp == Some(NA_STAMP) { "273710240000" } else { "273721249900" }
+}
 
 pub(crate) fn is_tc5() -> bool {
     module(HASP) != 0
@@ -714,19 +724,58 @@ unsafe extern "C" fn fopen_s(file: *mut *mut c_void, name: *const u8, mode: *con
     unsafe { real(file, name, mode) }
 }
 
+/// Where the card and the server's players are kept: the game's folder in the saves folder
+/// (`WAL_SAVES_DIR`, made by the launcher), not the dump. `WAL_NAMCOES3_CARD_SLOT` (letters, digits,
+/// `-`, `_`; default `default`) names a card and its players: another name is a new card and
+/// account, the earlier ones stay. Without the saves folder, the cabinet's drive F:. The
+/// `default` slot first takes over what the dump's drive F: held (`F:\banapass.txt`,
+/// `F:\tc5srv`). Returns the server's data folder and the card file.
+fn card_place() -> (String, String) {
+    let slot: String = std::env::var("WAL_NAMCOES3_CARD_SLOT")
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_'))
+        .collect();
+    let slot = if slot.is_empty() { "default".to_string() } else { slot };
+    let Some(saves) = std::env::var("WAL_SAVES_DIR").ok().filter(|d| !d.trim().is_empty()) else {
+        return ("F:\\tc5srv".into(), "F:\\banapass.txt".into());
+    };
+    let saves = std::path::PathBuf::from(saves);
+    let data = saves.join("tc5srv").join(&slot);
+    let card = saves.join(format!("banapass-{slot}.txt"));
+    if slot == "default" {
+        let (old_users, old_card) = (std::path::Path::new("F:\\tc5srv\\users"), std::path::Path::new("F:\\banapass.txt"));
+        let users = data.join("users");
+        if !users.exists() && old_users.is_dir() {
+            let _ = std::fs::create_dir_all(&users);
+            for file in std::fs::read_dir(old_users).into_iter().flatten().flatten() {
+                let _ = std::fs::copy(file.path(), users.join(file.file_name()));
+            }
+            log!("tc5: players taken over from F:\\tc5srv into {}", users.display());
+        }
+        if !card.exists() && old_card.is_file() {
+            let _ = std::fs::create_dir_all(&saves);
+            let _ = std::fs::copy(old_card, &card);
+            log!("tc5: card taken over from F:\\banapass.txt into {}", card.display());
+        }
+    }
+    (data.display().to_string(), card.display().to_string())
+}
+
 /// `WAL_NAMCOES3_BANAPASS=1`: the network the Banapass cards need. The launcher's AMCUS auth
-/// daemon (`IAuth`) in-process, the game server (`spp.rs`, players in `F:\tc5srv`) at its
+/// daemon (`IAuth`) in-process, the game server (`spp.rs`, players in the saves folder, [`card_place`]) at its
 /// ALL.Net uri, the player's card on the reader with the `card` button. The launcher is online
 /// and reads the card, but the game does not load its player yet (the touch shows an empty
 /// message). Off: offline, network errors 05-20 / 05-34 on the test menu.
 fn network(base: usize) {
-    let card = crate::bpreader::player_card();
+    let (data_dir, card_file) = card_place();
+    let card = crate::bpreader::player_card_in(&card_file);
     crate::bpreader::card_button(card);
     crate::amcus::set_identity(crate::amcus::Identity {
         game_id: "SBVE",
         game_cd: "TC51",
         game_ver: (1, 0),
-        serial: HASP_SERIAL_STR,
+        serial: dongle_serial(),
         scheme: "",
         path: "",
         net_id: "",
@@ -745,7 +794,7 @@ fn network(base: usize) {
     let verbose = std::env::var("WAL_NAMCOES3_SERVER_LOG").is_ok_and(|v| v == "1");
     wal_namcoes3srv::spp::start(
         &crate::amcus::game_server(),
-        "F:\\tc5srv",
+        &data_dir,
         &card.access_code,
         |line| log!("{line}"),
         verbose,
@@ -872,6 +921,7 @@ pub(crate) fn attach(exe: &str, base: usize) {
         // (mfc100u.dll's and its own) get no keyboard or mouse messages.
         wal_payload_common::input_filter::init(module("mfc100u.dll"), |_| false);
         wal_payload_common::input_filter::messages(base);
+        free_play();
         crate::bpreader::init("COM4", &[base]);
         crate::projector::init("COM1", &[base]);
         if std::env::var("WAL_NAMCOES3_BANAPASS").is_ok_and(|v| v == "1") {
@@ -928,5 +978,58 @@ pub(crate) fn attach(exe: &str, base: usize) {
         }
     } else {
         log!("tc5: loaded in {exe}, nothing to do");
+    }
+}
+
+/// Free play (the common option, `WAL_FREEPLAY`, `WAL_NAMCOES3_FREEPLAY`; unset: the operator's
+/// setting kept) in the launcher's test mode save on F: and its mirror G: (`TC5TestModeData.bin`).
+/// The operator menu's FREE PLAY is `varFreePlay` (its choice list `varFreePlayIndex`: 0 on, 1
+/// off). The file is `svd1`, a version, the data's size, 0, the SHA-1 of these 16 bytes and the
+/// data, then the data: records of a name, a 0, a type byte and 23 bytes (a number is big-endian
+/// in the first 8). A file the launcher has not made yet is left alone.
+fn free_play() {
+    let Some(on) = wal_payload_common::free_play("WAL_NAMCOES3_FREEPLAY") else { return };
+    for drive in ["F", "G"] {
+        let path = format!("{drive}:\\TC5TestModeData.bin\\TC5TestModeData.bin");
+        let Ok(mut file) = std::fs::read(&path) else { continue };
+        if file.len() < 0x24 || !file.starts_with(b"svd1") {
+            continue;
+        }
+        let size = u32::from_le_bytes(file[8..12].try_into().unwrap()) as usize;
+        if 0x24 + size > file.len() {
+            continue;
+        }
+        let (mut free, mut index) = (None, None);
+        let mut at = 0x24;
+        while at < 0x24 + size {
+            let Some(len) = file[at..0x24 + size].iter().position(|&b| b == 0) else { break };
+            let name = &file[at..at + len];
+            let value = at + len + 1 + 8; // after the name, its 0 and the type byte: the number's last byte
+            if value >= 0x24 + size {
+                break;
+            }
+            match name {
+                b"varFreePlay" => free = Some(value),
+                b"varFreePlayIndex" => index = Some(value),
+                _ => {}
+            }
+            at += len + 1 + 24;
+        }
+        let (Some(free), Some(index)) = (free, index) else { continue };
+        let (free_now, index_now) = (file[free], file[index]);
+        file[free] = on as u8;
+        file[index] = !on as u8;
+        if (free_now, index_now) == (file[free], file[index]) {
+            continue;
+        }
+        let mut ctx = ring::digest::Context::new(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY);
+        ctx.update(&file[..16]);
+        ctx.update(&file[0x24..0x24 + size]);
+        let sum = ctx.finish();
+        file[16..0x24].copy_from_slice(sum.as_ref());
+        match std::fs::write(&path, &file) {
+            Ok(()) => log!("tc5: free play {} ({path})", if on { "on" } else { "off" }),
+            Err(e) => log!("tc5: {path}: {e}"),
+        }
     }
 }

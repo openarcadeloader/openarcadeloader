@@ -44,6 +44,9 @@ pub mod env {
     pub const RELAUNCH: &str = "WAL_RELAUNCH";
     /// The game's id (its profile's file name): the linked cabinets' masters told apart.
     pub const GAME_ID: &str = "WAL_GAME_ID";
+    /// The game's own folder in the saves folder (`squashfs_saves`/`<system>`/`<game id>`, made by
+    /// the launcher): data a payload keeps outside the dump (a game server's players, a card).
+    pub const SAVES_DIR: &str = "WAL_SAVES_DIR";
     /// The profile's cabinet drives, `<letter>=<Windows path>` separated by `|`: the payload
     /// redirects their paths itself (Wine's mount manager can take their letters for a disk).
     pub const DRIVES: &str = "WAL_DRIVES";

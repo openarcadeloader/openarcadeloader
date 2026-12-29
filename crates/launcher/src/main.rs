@@ -1003,6 +1003,12 @@ fn run(profile: &Profile, opts: &RunOptions, script: Option<script::Script>) -> 
 
     wine.set_env(env::PORT, &profile.port.to_string());
     wine.set_env(env::GAME_ID, profile.id.rsplit('/').next().unwrap_or(&profile.id));
+    {
+        let saves = profile.path(&profile.squashfs_saves).join(system.name()).join(profile.slug());
+        if std::fs::create_dir_all(&saves).is_ok() {
+            wine.set_env(env::SAVES_DIR, &wine.windows_path(&saves.canonicalize().unwrap_or(saves)));
+        }
+    }
     // the game's log (the payload appends to it, the launcher wrote there first), else (no logs
     // folder) the run directory's (a game run in its image: the image's save folder, not its
     // overlay)

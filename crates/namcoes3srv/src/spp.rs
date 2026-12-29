@@ -112,7 +112,9 @@ fn answer(request: &Message) -> Vec<u8> {
         LOAD_USER => {
             let user = request.message(12).unwrap_or_default();
             let code = user.string(2).filter(|c| !c.is_empty()).or_else(|| CARD_CODE.get().cloned()).unwrap_or_default();
-            let create = user.uint(6).unwrap_or(0) != 0;
+            // the game asks without the create flag, then stops on "not found": a card with no
+            // player gets one made at once (its data empty: the game makes the player itself)
+            let create = true;
             let id = user_id(&code);
             let data = std::fs::read(path(id, "bin")).ok();
             if data.is_none() && !create {
