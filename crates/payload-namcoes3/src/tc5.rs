@@ -744,19 +744,30 @@ fn card_place() -> (String, String) {
     let data = saves.join("tc5srv").join(&slot);
     let card = saves.join(format!("banapass-{slot}.txt"));
     if slot == "default" {
-        let (old_users, old_card) = (std::path::Path::new("F:\\tc5srv\\users"), std::path::Path::new("F:\\banapass.txt"));
-        let users = data.join("users");
-        if !users.exists() && old_users.is_dir() {
-            let _ = std::fs::create_dir_all(&users);
-            for file in std::fs::read_dir(old_users).into_iter().flatten().flatten() {
-                let _ = std::fs::copy(file.path(), users.join(file.file_name()));
+        // the dump's drive F: by its real path (the game's file functions are redirected, a
+        // folder listing or a copy is not)
+        let dump_f = std::env::var("WAL_DRIVES").ok().and_then(|d| {
+            d.split('|').find_map(|e| e.strip_prefix("F=").or_else(|| e.strip_prefix("f=")).map(std::path::PathBuf::from))
+        });
+        if let Some(dump_f) = dump_f {
+            let (old_users, old_card) = (dump_f.join("tc5srv").join("users"), dump_f.join("banapass.txt"));
+            let users = data.join("users");
+            let empty = std::fs::read_dir(&users).map_or(true, |mut d| d.next().is_none());
+            if empty && old_users.is_dir() {
+                let _ = std::fs::create_dir_all(&users);
+                let mut n = 0;
+                for file in std::fs::read_dir(&old_users).into_iter().flatten().flatten() {
+                    n += std::fs::copy(file.path(), users.join(file.file_name())).is_ok() as u32;
+                }
+                log!("tc5: {n} player file(s) taken over from {} into {}", old_users.display(), users.display());
             }
-            log!("tc5: players taken over from F:\\tc5srv into {}", users.display());
-        }
-        if !card.exists() && old_card.is_file() {
-            let _ = std::fs::create_dir_all(&saves);
-            let _ = std::fs::copy(old_card, &card);
-            log!("tc5: card taken over from F:\\banapass.txt into {}", card.display());
+            if !card.exists() && old_card.is_file() {
+                let _ = std::fs::create_dir_all(&saves);
+                match std::fs::copy(&old_card, &card) {
+                    Ok(_) => log!("tc5: card taken over from {} into {}", old_card.display(), card.display()),
+                    Err(e) => log!("tc5: card not taken over from {}: {e}", old_card.display()),
+                }
+            }
         }
     }
     (data.display().to_string(), card.display().to_string())
