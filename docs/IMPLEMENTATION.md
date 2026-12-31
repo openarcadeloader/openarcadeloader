@@ -5716,7 +5716,7 @@ no longer resolve), `spice.exe` and dgVoodoo (`D3D9.dll`, `DDraw.dll`, `D3DImm.d
 #### Steel Chronicle Victroopers (KGG)
 
 Steel Chronicle Victroopers (game code KGG, `KGG:J:A:A:2016062901`, Direct3D 9, 1920x1080) is
-`arkkgg.dll` (the `.windowsloader`), run by `wal-avs-boot.exe` (AVS2 2.16.7: `libavs-win32.dll`
+`modules/arkkgg.dll` (the `.windowsloader`), run by `wal-avs-boot.exe` (AVS2 2.16.7: `libavs-win32.dll`
 with `XCnbrep7...` export names, spice2x's numbering, one heap). arkkgg.dll's I/O library
 `lib_acio.dll` drives `libacio.dll`, the payload (`sc.rs`); the game's code is `gamekgg.dll`
 (Direct3D 9, the window, DirectInput), which arkkgg loads in `dll_entry_init`: the common

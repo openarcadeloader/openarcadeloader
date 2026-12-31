@@ -501,7 +501,7 @@
 - {game: srtv, exe: drive.elf, size: 21768228, md5: 7012a87975ea030c0ea54320370846f3}
 - {game: star-trek-voyager, exe: trek, size: 1553802, md5: aaadf8101b1c1364f16efc2559130c82}
 - {game: star-wars-battle-pod, exe: Launcher/RSLauncher.exe, size: 3675136, md5: 700b6394b038f54943c75dfa6fac28de}
-- {game: steel-chronicle-victroopers, exe: arkkgg.dll, size: 1134736, md5: ec08bd43651182b7d8431d5539d304b6}
+- {game: steel-chronicle-victroopers, exe: modules/arkkgg.dll, size: 1134736, md5: ec08bd43651182b7d8431d5539d304b6}
 - {game: storm-racer-g, exe: bin/racing.exe, size: 2583040, md5: 8221db2294016c34acd9839e03a013fa}
 - {game: storm-rider, exe: all_test/game/Gold/motobike.exe, size: 2067968, md5: ef7685fc5e75ec9bc6618d3ab78e5f64}
 - {game: strania, exe: game.exe, size: 1961984, md5: 1d35727767f406be0604521e0856aa25}

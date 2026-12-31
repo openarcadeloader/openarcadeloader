@@ -1,7 +1,7 @@
 # Steel Chronicle Victroopers (Konami, 2014, game code KGG): a mech shooter played with two
 # flight sticks (each a trigger button and two buttons) and a jog, plus a touch screen. Its code
 # is arkkgg.dll (which loads gamekgg.dll, Direct3D 9): wal-avs-boot.exe runs it (the dump's
-# steel-chronicle-victroopers.windowsloader names arkkgg.dll). The payload replaces libacio.dll
+# steel-chronicle-victroopers.windowsloader names modules/arkkgg.dll). The payload replaces libacio.dll
 # (HBHI board, card reader, under the dump's lib_acio.dll) and answers the LCD monitor (COM1).
 # Override values in userprofiles/konami/steel-chronicle-victroopers.yaml.
 system: konami
