@@ -694,6 +694,13 @@ fn handle(pipe: &Pipe, command: u32, data: &[u8]) {
             if u32_at(data, 16) == CARD_XML_READS[0].0 && !card.is_empty() {
                 card = with_player_name(card);
             }
+            // a card server's XML answer names the card: the game's own save (BlazBlue Central
+            // Fiction card_bdata) has an empty `<card_id>`
+            if CARD_XML_READS.iter().any(|(t, _)| *t == u32_at(data, 16)) && !card.is_empty() {
+                let id = String::from_utf8_lossy(&data[..16.min(data.len())]).trim_end_matches('\0').to_string();
+                let text = String::from_utf8_lossy(&card).replace("<card_id></card_id>", &format!("<card_id>{id}</card_id>")).replace("<card_id/>", &format!("<card_id>{id}</card_id>"));
+                card = text.into_bytes();
+            }
             let mut card = card_answer(card);
             // `WAL_NESYS_REGISTER=1`: a card the game has not registered (card insert) is
             // "unregistered" (status 23): the game offers a reissue, then a new registration; a

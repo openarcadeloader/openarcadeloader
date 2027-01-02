@@ -27,7 +27,8 @@ env:
   WAL_FILE_REDIRECT: media\video\opening.wmv=media\video\opening.wmv.orig
   # The content key comes from the crypto service: RSA key shipped with the game,
   # KOF XIII Climax wants the key as a plaintext blob encrypted for the game.
-  WAL_NESICA_KEY: 303002.key
+  # Built-in key (the same as the game's 303002.key, which not every dump ships).
+  WAL_NESICA_KEY: kofxiiiclimax
   WAL_NESICA_CRYPT_REPLY: plaintext
   # Movies: the game looks the video decoder up by name ("WMVideo Decoder DMO") to splice
   # its SampleGrabber on its out0; Wine's FindFilterByName returns the file reader instead.

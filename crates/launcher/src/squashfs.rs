@@ -38,7 +38,39 @@ pub fn is_image(path: &Path) -> bool {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DumpFile {
     pub id: String,
+    /// The executable's path from the image's root.
     pub exe: String,
+    /// The loader file's path from the image's root (`<id>.windowsloader` or `.linuxloader`, in
+    /// the root or in a version's folder).
+    pub file: String,
+    /// The version's folder holding the loader file (`Chaos Breaker (Japan) (v2.02)`); empty for
+    /// one at the root.
+    pub folder: String,
+}
+
+impl DumpFile {
+    /// What names this entry in `<image>#<key>`: its folder, else its game id.
+    pub fn key(&self) -> &str {
+        if self.folder.is_empty() { &self.id } else { &self.folder }
+    }
+}
+
+/// A folder name's version, for sorting: the numbers of its last `(v2.02)` group.
+fn version_of(folder: &str) -> Vec<u64> {
+    let group = folder.rsplit('(').find(|g| g.starts_with(['v', 'V'])).unwrap_or_default();
+    group.split(|c: char| !c.is_ascii_digit()).filter_map(|n| n.parse().ok()).collect()
+}
+
+/// The newest of an image's entries of one game (by the version in their folder names).
+pub fn newest<'a>(files: impl Iterator<Item = &'a DumpFile>) -> Option<&'a DumpFile> {
+    files.max_by_key(|f| (version_of(&f.folder), f.folder.is_empty()))
+}
+
+/// The keys of an image's entries of one game, the newest version first (the GUI's version list).
+pub fn game_versions(files: &[DumpFile], id: &str) -> Vec<String> {
+    let mut v: Vec<&DumpFile> = files.iter().filter(|f| f.id.eq_ignore_ascii_case(id)).collect();
+    v.sort_by_key(|f| std::cmp::Reverse((version_of(&f.folder), f.folder.is_empty())));
+    v.iter().map(|f| f.key().to_string()).collect()
 }
 
 /// The `.windowsloader` and `.linuxloader` files at the root of an image (its metadata only, no
@@ -50,18 +82,31 @@ pub fn dump_files(image: &Path) -> Result<Vec<DumpFile>> {
     let mut out = Vec::new();
     for node in fs.files() {
         let path = &node.fullpath;
+        // at the root, or in a folder of the root (a version of the game: its own loader file)
         let at_root = path.parent().is_some_and(|p| p == Path::new("/"));
+        let in_folder = path.parent().and_then(Path::parent).is_some_and(|p| p == Path::new("/"));
         let ext = path.extension().is_some_and(is_dump_ext);
         let InnerNode::File(f) = &node.inner else { continue };
-        if !at_root || !ext {
+        if !(at_root || in_folder) || !ext {
             continue;
         }
         let mut text = String::new();
         fs.file(f).reader().take(64 * 1024).read_to_string(&mut text).with_context(|| format!("reading {}", path.display()))?;
         let exe = text.lines().map(str::trim).find(|l| !l.is_empty() && !l.starts_with('#')).unwrap_or_default();
         let id = path.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        out.push(DumpFile { id, exe: exe.to_string() });
+        let folder = if at_root { String::new() } else { path.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy().into_owned() };
+        let file = path.strip_prefix("/").unwrap_or(path).to_string_lossy().replace('\\', "/");
+        // (the loader file's executable is relative to its own folder)
+        let exe = if folder.is_empty() { exe.to_string() } else { format!("{folder}/{exe}") };
+        out.push(DumpFile { id, exe, file, folder });
     }
+    // a root loader file pointing into a version's folder that has its own for the game: that one
+    let nested: Vec<(String, String)> = out.iter().filter(|f| !f.folder.is_empty()).map(|f| (f.id.to_lowercase(), f.folder.to_lowercase())).collect();
+    out.retain(|f| {
+        let top = f.exe.split(['/', '\\']).next().unwrap_or_default().to_lowercase();
+        !f.folder.is_empty() || !nested.contains(&(f.id.to_lowercase(), top))
+    });
+    out.sort_by(|a, b| a.key().cmp(b.key()));
     Ok(out)
 }
 
@@ -98,14 +143,41 @@ fn make_folders_writable(folders: &[PathBuf], upper: &Path) {
     }
 }
 
-/// The image's only game id.
-pub fn game_id(image: &Path) -> Result<String> {
-    let mut files = dump_files(image)?;
-    match files.len() {
-        1 => Ok(files.remove(0).id),
-        0 => bail!("{}: no <gameid>.{DUMP_EXT} file at the image's root", image.display()),
-        _ => bail!("{}: several .{DUMP_EXT} files: {:?}", image.display(), files.iter().map(|f| &f.id).collect::<Vec<_>>()),
+/// Whether an image holds several games: more than one `<gameid>.windowsloader` / `.linuxloader`
+/// at its root (read from the image itself, nothing stored to go stale).
+pub fn is_merged(files: &[DumpFile]) -> bool {
+    files.len() > 1
+}
+
+/// `<image>.squashfs#<gameid>`: the image and the game chosen in it. Anything else: no selection.
+pub fn split_selector(arg: &str) -> (&str, Option<&str>) {
+    match arg.rsplit_once('#') {
+        Some((image, id)) if !id.is_empty() && image.to_ascii_lowercase().ends_with(".squashfs") => (image, Some(id)),
+        _ => (arg, None),
     }
+}
+
+/// The image's game: the only one, else the one named `select` (a version's folder, else a game
+/// id: its newest version, any case), else the newest when all are one game; and the number of
+/// games (loader files) the image holds.
+pub fn pick_game(image: &Path, select: Option<&str>) -> Result<(DumpFile, usize)> {
+    let files = dump_files(image)?;
+    let count = files.len();
+    let keys = |f: &[DumpFile]| f.iter().map(|f| f.key().to_string()).collect::<Vec<_>>();
+    let found = match select {
+        _ if count == 0 => bail!("{}: no <gameid>.{DUMP_EXT} file in the image", image.display()),
+        None if count == 1 || files.iter().all(|f| f.id == files[0].id) => newest(files.iter()),
+        None => bail!("{}: several games in this image, choose one with <image>#<game>: {:?}", image.display(), keys(&files)),
+        Some(s) => files.iter().find(|f| f.key().eq_ignore_ascii_case(s)).or_else(|| newest(files.iter().filter(|f| f.id.eq_ignore_ascii_case(s)))),
+    };
+    let found = found.cloned().with_context(|| format!("{}: no game {:?} in this image ({:?})", image.display(), select.unwrap_or_default(), keys(&files)))?;
+    Ok((found, count))
+}
+
+/// The suffix of the mount and save folders of one game of an image holding several (a
+/// single-game image keeps its own: its saves stay where they were).
+pub fn game_suffix(game: &DumpFile, count: usize) -> String {
+    if count > 1 { format!("@{}", game.key()) } else { String::new() }
 }
 
 /// An image mounted with its overlay, unmounted on drop.
@@ -488,6 +560,24 @@ mod tests {
     }
 
     #[test]
+    fn newest_version_is_the_default() {
+        let names = [
+            "v2.00.01", "v1.20.01", "v2.01.00", "v1.01.00", "v1.30.01", "v1.10.00", "v2.00.00", "v1.30.00", "v1.20.00",
+        ];
+        let files: Vec<DumpFile> = names
+            .iter()
+            .map(|v| {
+                let folder = format!("BlazBlue Central Fiction (Japan) ({v})");
+                DumpFile { id: "blazblue-central-fiction".into(), exe: format!("{folder}/game.exe"), file: format!("{folder}/x.windowsloader"), folder }
+            })
+            .collect();
+        assert_eq!(newest(files.iter()).unwrap().folder, "BlazBlue Central Fiction (Japan) (v2.01.00)");
+        let all = game_versions(&files, "blazblue-central-fiction");
+        let order: Vec<&str> = all.iter().map(|k| k.rsplit_once("(v").unwrap().1.trim_end_matches(')')).collect();
+        assert_eq!(order, ["2.01.00", "2.00.01", "2.00.00", "1.30.01", "1.30.00", "1.20.01", "1.20.00", "1.10.00", "1.01.00"]);
+    }
+
+    #[test]
     fn overlay_options_escape_commas() {
         let o = overlay_options(Path::new("/a,b"), Path::new("/u"), Path::new("/w"));
         assert_eq!(o, "lowerdir=/a\\,b,upperdir=/u,workdir=/w");
@@ -519,6 +609,27 @@ mod tests {
         let folders = read_only_folders(Path::new(&image)).unwrap();
         eprintln!("{folders:?}");
         assert_eq!(folders.len(), count);
+    }
+
+    #[test]
+    fn selector_and_merged() {
+        assert_eq!(split_selector("a/Set.squashfs#dark-awake"), ("a/Set.squashfs", Some("dark-awake")));
+        assert_eq!(split_selector("a/Set.SQUASHFS#x"), ("a/Set.SQUASHFS", Some("x")));
+        assert_eq!(split_selector("a/Set.squashfs"), ("a/Set.squashfs", None));
+        assert_eq!(split_selector("a/Set.squashfs#"), ("a/Set.squashfs#", None));
+        // a `#` in a folder name is not a selector
+        assert_eq!(split_selector("C:/Games #1/game.windowsloader"), ("C:/Games #1/game.windowsloader", None));
+        let f = |id: &str| DumpFile { id: id.into(), exe: "game.exe".into(), file: format!("{id}.windowsloader"), folder: String::new() };
+        assert!(!is_merged(&[f("a")]));
+        assert!(is_merged(&[f("a"), f("b")]));
+        assert_eq!(game_suffix(&f("b"), 2), "@b");
+        assert_eq!(game_suffix(&f("a"), 1), "");
+        // versions of one game: a folder each, the newest by the number in its `(vX.XX)`
+        let v = |folder: &str| DumpFile { folder: folder.into(), ..f("ccn") };
+        let set = [v("Chaos Code (Japan) (v1.03.00)"), v("Chaos Code (Japan) (v2.11.00)"), v("Chaos Code (Japan) (v2.9)")];
+        assert_eq!(newest(set.iter()).unwrap().folder, "Chaos Code (Japan) (v2.11.00)");
+        assert_eq!(set[1].key(), "Chaos Code (Japan) (v2.11.00)");
+        assert_eq!(f("ccn").key(), "ccn");
     }
 
     /// `WAL_TEST_IMAGE=<image.squashfs>`: its .windowsloader files.

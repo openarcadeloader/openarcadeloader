@@ -136,7 +136,11 @@ pub fn check_file(root: &Path, game: &str, file: &Path, rel: &str) -> Result<Che
 /// against the index; `None` when the target names no executable of the game.
 pub fn check_target(root: &Path, game: &str, target: &Path) -> Result<Option<Check>> {
     let slug = game.rsplit('/').next().unwrap_or(game).to_ascii_lowercase();
-    let (entries, _) = if squashfs::is_image(target) { image_entries(target)? } else { folder_entry(target)? };
+    // (`<image>#<version's folder>`: that version only)
+    let target_str = target.to_string_lossy();
+    let (target, only) = squashfs::split_selector(&target_str);
+    let target = Path::new(target);
+    let (entries, _) = if squashfs::is_image(target) { image_entries(target, only)? } else { folder_entry(target)? };
     Ok(entries.into_iter().find(|e| e.game == slug).map(|e| check_entry(root, game, e)))
 }
 
@@ -214,6 +218,12 @@ pub fn find_root_above(index: &[Entry], game: &str, dir: &Path) -> Option<(PathB
     })
 }
 
+/// MD5 of a file.
+pub fn file_md5(path: &Path) -> Result<String> {
+    let f = File::open(path).with_context(|| format!("opening {}", path.display()))?;
+    Ok(md5_of(BufReader::new(f)).with_context(|| format!("reading {}", path.display()))?.0)
+}
+
 /// MD5 and size of a stream.
 fn md5_of(mut r: impl Read) -> std::io::Result<(String, u64)> {
     let mut h = Md5::new();
@@ -241,12 +251,15 @@ pub fn exe_line(text: &str) -> Option<String> {
 type Listing = Vec<(String, u64)>;
 
 /// The executables of an image's `.windowsloader` (`.linuxloader`) files, and the image's files.
-fn image_entries(image: &Path) -> Result<(Vec<Entry>, Listing)> {
+fn image_entries(image: &Path, only: Option<&str>) -> Result<(Vec<Entry>, Listing)> {
     let file = File::open(image).with_context(|| format!("opening {}", image.display()))?;
     let fs = FilesystemReader::from_reader(BufReader::new(file))
         .map_err(|e| anyhow::anyhow!("{}: not a SquashFS image ({e})", image.display()))?;
     let mut out = Vec::new();
     for df in squashfs::dump_files(image)? {
+        if only.is_some_and(|key| !df.key().eq_ignore_ascii_case(key)) {
+            continue;
+        }
         let Some(exe) = exe_line(&df.exe) else { continue };
         let wanted = Path::new("/").join(&exe);
         // the path as written, else ignoring case (Windows paths)
@@ -329,7 +342,7 @@ pub fn build(root: &Path, dirs: &[PathBuf]) -> Result<()> {
                 loop {
                     let Some((i, src)) = next.lock().unwrap().next() else { return };
                     let is_image = src.extension().is_some_and(|e| e.eq_ignore_ascii_case(squashfs::EXT));
-                    let r = if is_image { image_entries(&src) } else { folder_entry(&src) };
+                    let r = if is_image { image_entries(&src, None) } else { folder_entry(&src) };
                     match r {
                         Ok((entries, listing)) => {
                             let entries: Vec<Entry> = entries.into_iter().filter(|e| known.contains(&e.game)).collect();

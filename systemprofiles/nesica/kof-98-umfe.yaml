@@ -5,6 +5,10 @@ name: "The King of Fighters '98 Ultimate Match Final Edition"
 
 # Direct3D 9 game (DXVK). No crypto key.
 
+# d3d9.dll and d3d9d.dll of the dump are Microsoft's (retail and debug): use DXVK (else the game does
+# not start).
+hide: [d3d9.dll, d3d9d.dll]
+
 # Buttons A B C D: usual layout A=Button1 B=Button2 C=Button4 D=Button5 (2 rows of 3).
 # Virtual top row b1-b4 = A B C D.
 native_map:
@@ -19,6 +23,11 @@ env:
   # It polls a Direct3D event query into a 1-byte variable at the top of its stack frame; DXVK
   # writes the whole 4-byte BOOL and overwrites the saved EBP: crash after the first frame.
   WAL_D3D9_QUERY_FIX: "1"
+  # NESiCA screens and the test menu draw Japanese text with GDI fonts: on a western Windows it came
+  # out garbled (same as Ikaruga).
+  WAL_ANSI_CODEPAGE: "932"
+  WAL_FONT_CODEPAGE: "932"
+  WAL_JP_FONT_ALL: "1"
 
 # Control names (the GUI's mapping rows).
 controls:

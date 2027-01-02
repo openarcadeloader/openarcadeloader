@@ -15,11 +15,12 @@ use crate::log;
 
 static ORIG_W: AtomicUsize = AtomicUsize::new(0);
 static ORIG_A: AtomicUsize = AtomicUsize::new(0);
+static ORIG_CREATE_W: AtomicUsize = AtomicUsize::new(0);
 
 /// The Japanese faces of the supplemental fonts (lowercase; their Japanese names too).
-const JAPANESE: [&str; 14] = [
+const JAPANESE: [&str; 15] = [
     "ms gothic", "ms pgothic", "ms ui gothic", "ms mincho", "ms pmincho", "meiryo", "meiryo ui",
-    "ｍｓ ゴシック", "ｍｓ ｐゴシック", "ｍｓ 明朝", "ｍｓ ｐ明朝", "メイリオ", "msgothic", "ms_gothic",
+    "ｍｓ ゴシック", "ｍｓ ｐゴシック", "ｍｓ 明朝", "ｍｓ ｐ明朝", "メイリオ", "msgothic", "ms_gothic", "arial unicode ms",
 ];
 
 /// The face used instead of `face` (lowercase), when `face` is a Japanese supplemental font.
@@ -104,12 +105,53 @@ unsafe extern "system" fn create_font_indirect_a(lf: *const LOGFONTA) -> usize {
     unsafe { original(lf) }
 }
 
+/// `CreateFontW` (Ikaruga calls it directly): the same replacement, and the Shift-JIS character
+/// set for a Japanese face asked with the ANSI one (its Latin glyphs only, the rest boxes).
+#[allow(clippy::too_many_arguments)]
+unsafe extern "system" fn create_font_w(
+    height: i32, width: i32, escapement: i32, orientation: i32, weight: i32, italic: u32,
+    underline: u32, strike_out: u32, charset: u32, out_precision: u32, clip_precision: u32,
+    quality: u32, pitch_and_family: u32, face: *const u16,
+) -> usize {
+    type F = unsafe extern "system" fn(i32, i32, i32, i32, i32, u32, u32, u32, u32, u32, u32, u32, u32, *const u16) -> usize;
+    let original: F = unsafe { std::mem::transmute(ORIG_CREATE_W.load(Ordering::Relaxed)) };
+    let call = |charset: u32, face: *const u16| unsafe {
+        original(height, width, escapement, orientation, weight, italic, underline, strike_out, charset, out_precision, clip_precision, quality, pitch_and_family, face)
+    };
+    if face.is_null() {
+        return call(charset, face);
+    }
+    let len = (0..32).take_while(|&i| unsafe { *face.add(i) } != 0).count();
+    let name = String::from_utf16_lossy(unsafe { std::slice::from_raw_parts(face, len) });
+    static SEEN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    {
+        let mut seen = SEEN.lock().unwrap();
+        let key = format!("{name}/{charset}");
+        if !seen.contains(&key) {
+            seen.push(key);
+            log!("font: CreateFontW \"{name}\" height {height} charset {charset}");
+        }
+    }
+    let japanese = JAPANESE.contains(&name.trim().to_lowercase().as_str());
+    let charset = if japanese && charset == 0 { 128 } else { charset };
+    // `WAL_JP_FONT_ALL=1`: every face the game asks for becomes Yu Gothic UI (a game drawing its
+    // Japanese text with Arial: boxes)
+    static ALL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let all = *ALL.get_or_init(|| std::env::var("WAL_JP_FONT_ALL").is_ok_and(|v| v == "1") && installed("Yu Gothic UI"));
+    let with = if all { Some("Yu Gothic UI") } else { substitute_for(&name, installed) };
+    let Some(with) = with else { return call(charset, face) };
+    log_once(&name, with);
+    let wide: Vec<u16> = with.encode_utf16().chain(std::iter::once(0)).collect();
+    call(charset, wide.as_ptr())
+}
+
 /// The game's `CreateFontIndirectW/A` (native Windows only).
 pub fn init() {
     if crate::registry::under_wine() {
         return;
     }
     crate::late_hooks::hook("gdi32.dll", "CreateFontIndirectW", create_font_indirect_w as *const () as usize, &ORIG_W);
+    crate::late_hooks::hook("gdi32.dll", "CreateFontW", create_font_w as *const () as usize, &ORIG_CREATE_W);
     crate::late_hooks::hook("gdi32.dll", "CreateFontIndirectA", create_font_indirect_a as *const () as usize, &ORIG_A);
 }
 

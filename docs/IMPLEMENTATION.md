@@ -699,6 +699,8 @@ The game is started from there (cwd + `C:\wal\...\game.exe`).
   directory.
 * Hidden: profile `hide` + `System::hidden()` + `ddraw.dll`/`d3dimm.dll` for the `wine`/`d7vk`
   graphics modes (otherwise dgVoodoo in the game dir would win the DLL search).
+* A `hide` entry with folders (`data/default/rank.dat`): its folders are real directories, the file is
+  hidden in its own one.
 * `files` (profile): `<name>: <source>` files copied into the run directory next to the
   executable in place of the game's own, like the payloads (SFZ3 gets the `config.ini` its
   dump lacks, from `systemprofiles/nesica/files/`).
@@ -744,7 +746,8 @@ static). Same dumps, profiles, payloads and run loop; the platform modules are s
 * `win/process.rs`: kill-on-close jobs (the game's processes, `mount.exe`, the GUI's launcher)
   and the stop event `Local\wal-launcher-stop-<pid>` (the GUI's Stop: SIGTERM's role).
 * `win/focus.rs`: the first 30 s, the largest window of the game's process tree brought to the
-  front when the foreground is another program's.
+  front when the foreground is another program's, on a worker thread (activating a window whose
+  thread never pumps messages blocks for ever: see 6.2a), with a synthetic Alt tap before the retry.
 * `win/guns.rs`: Raw Input mice, one by one (`RIDEV_INPUTSINK`). Guns: known USB ids (Sinden
   16C0:0F01/0F02/0F38/0F39, Gun4IR 2341:8042-8045, AimTrak D209:1601-1608) or a product name
   naming a gun (Retro Shooter: 0483:575x is a generic id); mice fill the other players (the mouse
@@ -987,6 +990,8 @@ static). Same dumps, profiles, payloads and run loop; the platform modules are s
   movie name ("raiden4_ｃ50.m1v") itself.
   `WAL_ANSI_CODEPAGE_DLLS=<name>,...` applies those hooks and `GetACP` to named game DLLs
   as they load (up to 60 seconds), for Source engine's text conversion in Cyber Diver.
+  The game's `IsDBCSLeadByte` and `GetCPInfo` answer for `<cp>` too and its `GetACP` returns it (King
+  of Fighters '98 UMFE finds its Shift-JIS pairs itself); see 6.2a.
 * `wcase`: `WAL_FAST_WCASE=1` makes the game's own `_wcsicmp`, `_wcsnicmp`, `towlower`,
   `towupper` (C runtime imports) fold ASCII themselves (others: the original functions). Wine's
   `towlower` maps each character with `LCMapStringW`: Fighting EX Layer stopped ~5 s twice after
@@ -1708,6 +1713,166 @@ Profile `nesica/densha-de-go`, `WAL_NESICA_GAME=densha` (`densha.rs`), `payload_
   5:4, 21:9). On Windows 11 (2026-12-28, 1920x1200 at 150%): touch panel, a mission driven (power,
   brakes), free play, saves, test mode.
   Untried: the touchpad with a finger.
+### 6.2a NESiCA and Type X2 dumps on native Windows (work of 2026-12-31 and 2027-01-01)
+
+State of a work branch (`blazblue-merged-versions`), **not committed nor pushed**. It goes through
+the games of the Type X2 / NESiCA preservation set (`typex2-nesica-preservationv-1.00-302201`)
+one by one on a Windows PC (RTX 3090, 2560x1440 at 150%, two screens), fixes what does not run,
+and puts the fixes in the test package. Renamed dump folders and their versions:
+[`INTERNAL-REVISION.md`](INTERNAL-REVISION.md).
+
+**Merged sets (launcher, `squashfs.rs`, `gui/mod.rs`, `main.rs`, `exe_index.rs`).** One
+SquashFS image may hold several games or several versions of one game, each in a folder of the
+root with its own `<gameid>.windowsloader` (BlazBlue Central Fiction: nine versions; Chaos Code,
+Chaos Breaker, Dark Awake...). `squashfs::dump_files` reads the loader files at the root and one
+folder down (`DumpFile { id, exe, file, folder }`; a root loader file pointing into a folder that
+has its own for the same game is dropped). The image is chosen with `<image>.squashfs#<folder or
+game id>` (`split_selector`, `pick_game`): a folder names one version, a game id its newest version
+(`newest`, sorted by the numbers of the `(vX.XX)` group); no selector on an image of one game
+takes its newest, on an image of several games is an error listing the keys. The mount and save
+folders get the suffix `@<key>` when the image holds several entries (`game_suffix`: a
+single-game image keeps its old ones, its saves stay where they were). The GUI (`versions`, saved in the
+launcher's settings) shows "merged image: N games (...)" and a **Version** drop-down (newest
+first, following the newest is the default, a pin is saved per game). `exe_index` accepts
+the same selector, so a merged image is indexed version by version. A profile's `exe_env:
+{<md5 of the executable>: {ENV: value}}` gives one version of the executable its own variables (a
+`WAL_PATCHES` code patch is at another address in each version: BlazBlue Central Fiction's
+`0x71930`, `0x72040`... per md5). Tests: `newest_version_is_the_default`, `selector_and_merged`.
+Not done: the Linux build of `squashfs.rs` was not compiled on this branch, the GUI drop-down
+was not confirmed by a user.
+
+**Launcher fixes (Windows).**
+* `win/focus.rs`: activating another process's window (`BringWindowToTop`) sends it messages and
+  blocks until that window's thread answers, forever when it never pumps them. Chaos Breaker,
+  Dark Awake, Homura and Dragon Dance never did, so the launcher's loop (which sends the game its
+  input) stopped there: the game got no input and the PC was locked up (reported for Dragon Dance:
+  "locked my computer"). The window operations now run on a worker thread (`Focus::background`,
+  skipped while the previous one has not returned, `brought` shared behind a mutex), with a
+  synthetic Alt tap (`keybd_event(VK_MENU)`) before the retry so the foreground lock lets the
+  process take the foreground. The Alt tap was tried for Dragon Dance's test menu: it was not its
+  cause (see the ddraw entry below), it stays as a harmless help.
+* `rundir.rs`: a `hide:` entry with folders (`data/default/rank.dat`) makes those folders real
+  directories in the run directory and hides the file in its own folder (a single link to the
+  whole `data` folder kept it visible). Its unit test is still to write.
+
+**NESiCA payload (`crates/payload-nesica`).**
+* `mixer.rs` (`WAL_MIXER_IGNORE=1`): the game's winmm mixer calls (`mixerOpen`, the speakers line
+  and its volume) answer success whatever the mixer says. A sound output that is an HDMI screen or
+  an S/PDIF output has no speakers line; Dragon Dance takes the first mixer's lines and stops
+  with "Unable to initialize audio mixer" when a call fails. A failing call is logged.
+* `keyboard.rs` (`WAL_NESICA_KEYBOARD=1`, with `WAL_DINPUT_DISABLE=1`): Chaos Breaker and Dark
+  Awake read the system keyboard device through DirectInput (buffered `GetDeviceData`) and never
+  poll the I/O driver after its start; the virtual sticks are turned into the usual arcade / PC
+  keys of each action (arrows and WASD, Z X C V, J K L ;, Ctrl Alt Space, Enter and 1 for start,
+  5 coin; player 2 on the numeric keypad).
+* `drive.rs`, `nesys.rs`: the NESYS answer names `./WindowsLoader/news.png` and every NESiCA game
+  opens it (without it Dragon Dance and Ikaruga show the error "File read error / can't open
+  file", tried by removing the path and the file). The picture is `src/news.png`, embedded in the
+  DLL (`include_bytes!`) and written to `<data_dir>\news.png` only when the game's data folder has
+  none: a file already there is never overwritten. It is the project's thank-you picture (1254x1254,
+  "Open Arcade Loader - thank you for being part of OAL"), which replaced the 818-byte picture of
+  the branch's start (512x512); for a short time it was a generated black PNG instead. Dumps
+  played before keep the file an earlier version wrote (black 262,744 bytes, 818 bytes, 842 bytes):
+  delete it to get the current one. The launcher never touches it.
+* `nesys.rs`: a card server's XML answer whose `<card_id>` is empty (BlazBlue Central Fiction's
+  `card_bdata`) gets the card's number; its profile sets `WAL_NESYS_REGISTER=1` (reissue test
+  answered 27, no reissue reserved: the game then reads the card; status 1 left "DATA READING"
+  counting down on the character select).
+
+**Payload common (`crates/payload-common`).**
+* `border_ddraw.rs` / `iat.rs` (`imports_any`): `WAL_DDRAW_SCALE=1` (the launcher sets it for a game
+  whose executable imports no Direct3D or OpenGL DLL: a stub) loaded the run directory's
+  DDrawCompat `ddraw.dll` and called `DirectDrawCreate` in **every** process of the game, also
+  in a Direct3D 9 one. Dragon Dance's `game.exe` is such a stub; its test menu, `game_test.exe`
+  (the DirectX sample framework `CD3DApplication`, pure Direct3D 9), got DDrawCompat's white
+  presentation window (`DDrawCompatPresentationWindow`, "[DDrawCompat] TESTMODE <DRAGON DANCE>")
+  over its picture: a **white screen**. The hook now leaves a program alone whose own executable
+  imports d3d8, d3d9, d3d10, d3d11, dxgi or opengl32 and not ddraw (`ddraw: not hooked in this
+  program`).
+* `desktop.rs` (`WAL_DPI_UNAWARE_EXE=<name>,...`): those programs only are not marked DPI aware
+  (`WAL_DPI_AWARE=0` is for all). Dragon Dance's test menu sizes its font from the screen's 144
+  dpi, 1.5 times too big: lines over one another, the version line cut at the picture's edge.
+  Its profile sets `game_test.exe`.
+* `jpfont.rs`: `CreateFontW` is hooked too (`font: CreateFontW "<name>" ...` in the log, once
+  per face and charset); "Arial Unicode MS" is a Japanese face; a Japanese face asked with
+  an ANSI charset gets SHIFTJIS (128); `WAL_JP_FONT_ALL=1` puts Yu Gothic UI on every face
+  (`font: <face> not on this PC: Yu Gothic UI instead`). With `WAL_ANSI_CODEPAGE=932` and
+  `WAL_FONT_CODEPAGE=932` it gave Ikaruga's Japanese texts. Not for Dragon Dance: its font names
+  are UTF-8, 932 garbles them.
+* `codepage.rs`: with `WAL_ANSI_CODEPAGE` the game's `IsDBCSLeadByte` and `GetCPInfo` answer for
+  that code page, and the game itself (not its D3DX) sees it from `GetACP`. The King of Fighters
+  '98 UMFE finds the double-byte characters of its texts itself and drew each Shift-JIS
+  character as two single-byte ones (a box and a stray letter); its profile has
+  `WAL_ANSI_CODEPAGE: "932"`, `WAL_FONT_CODEPAGE: "932"`, `WAL_JP_FONT_ALL: "1"`.
+
+**Profiles.** `windows_dxvk: true` (DXVK from `runtimes\x86\dxvk`) fixes a black Windows Direct3D 9
+picture on this PC (Gouketsuji Ichizoku, KOF 2002 UM, Samurai Spirits Sen); `WAL_D3D9_ASPECT`
+("16:9" or "4:3") when the picture stays in a corner. Every game of the set has a NESiCA profile under
+`systemprofiles/nesica/` (3D Cosplay Mahjong, Gouketsuji Ichizoku `gouketsuji-ichizoku-v1`, King of
+Fighters Maximum Impact Regulation A, KOF Sky Stage, Samurai Spirits Sen, Senko no Ronde DUO
+`senko-no-ronde-duo-v2`: the last two are the builds without `iDmacDrv32.dll`, with ids of their
+own); the Type X profiles in `systemprofiles/typex/` stay, they are other platform's games. `exe-index.yaml` gets the new builds'
+MD5s (52 lines: BlazBlue versions, Chaos Code, Nitroplus Blasterz, Persona 4, Ultra Street
+Fighter IV...). Dragon Dance's and Homura's extra files (`files/dragon-dance`, `files/homura`: a
+DDrawCompat `ddraw.dll`, about 2.8 MB, in the repository: to decide before a pull request).
+
+**Games checked this session** (user's verdicts): KOF 2002 UM v1.20 (DXVK and `16:9`), KOF Sky
+Stage (its hang was the launcher focus one), Psychic Force 2012, Tottemo E-Mahjong, Ikaruga
+(Japanese text and the black news picture), Dragon Dance (test menu: version **1.04**),
+KOF '98 UMFE (texts and test menu fixed; no version in the game, assumed 1.00), KOF Maximum
+Impact Regulation A (plays; no version shown, assumed 1.00), Hyper Street Fighter II
+(1.00 by its build date, assumed), Street Fighter III 3rd Strike (1.00, assumed), Street Fighter
+Zero 3 (starts, inputs read; not confirmed by the user). Not relaunched with their saved profiles
+since the fixes: 3D Cosplay Mahjong, Aquapazza, En-Eins, Exception, Nitroplus Blasterz, KOF XIII
+Climax, Persona 4 Arena and Ultimax, Space Invaders, Senko no Ronde DUO.
+
+**Ultra Street Fighter IV: encrypted executables (open).** The set holds three builds of
+`game.exe` (all 6,007,296 bytes, labelled v1.05): `[303201]` (built 2015-04-14, md5 `d181fd18`),
+`[303202]` (2015-06-05, `e9ef707d`) and `[303203]` (2015-12-22, `2f9bbf7d`); the folder tags are
+`[TXAC][TXCE]`: TXAC is the encryption of the game's data (`.pac`, handled by the payload's crypto
+service and the `usf4` key), **TXCE that of the executable**. Findings:
+* The whole `.text` section (file offsets `0x400`-`0x444bff`, the entry stub included) is
+  encrypted; `.rdata`, `.data`, `.rsrc` are plain. The first byte at the entry point is `0xC3`
+  (`ret`): the entry returns at once, the main thread ends with the garbage in `EAX` as its exit
+  code (`1769420`, no `ExitProcess`, no exception: the payload's threads keep the process alive,
+  hence a silent window-less process, 0 GDI objects, no `fastio`, no Direct3D device). A
+  debugger started before the game (`DEBUG_PROCESS`) with a breakpoint on the entry showed it.
+  On a cabinet Taito's own loader decrypts the code; our replacement `iDmacDrv32.dll` does not.
+* The cipher is an **8-byte block cipher in ECB mode**: equal plaintext blocks give equal cipher
+  blocks (4,050 of 4,050 checked) and a run of `0xCC` padding always gives one block
+  (`f8d4c4b69829ae6a` in `[303203]`), with **one key per build** (the padding block is
+  `2b19674469eb3989` in `[303201]`, `5a1ab50b7e47178b` in `[303202]`): a keystream, a shared
+  table or the pair of one build decrypts no other build.
+* `[303203]` has a decrypted twin: the `game.exe` of a World dump (`Ultra Street Fighter IV
+  (World)`, md5 `055dde16`, already in `exe-index.yaml`, probably the build of the project's earlier "works (user: 100%)" row) has the same
+  PE date (2015-12-22 05:45:07) and entry point (`0x201ff9`) and plain code. It is
+  `game_decrypted.exe` in the `[303203]` folder, named by its `ultra-street-fighter-4.windowsloader`
+  file (the same way a dump with an encrypted `game.exe` is run elsewhere in the project); the
+  encrypted `game.exe` is untouched. It runs: I/O device, Direct3D 9 device, picture, version 1.05
+  confirmed by the user. The log shows an access violation writing past a WAV buffer at
+  `game+0x27b487`, twice, continued by the payload's crash handler, harmless so far.
+* **`[303201]` and `[303202]` do not run: their executables are encrypted and no decrypted copy
+  exists. They need decrypting work** (the key of each build or Taito's loader and its key
+  derivation, or a decrypted `game.exe` of each build). As a test, `[303203]`'s decrypted
+  executable was run on their data (`game_decrypted.exe` copied in and named by their loader
+  file): `[303202]` worked (user); `[303201]` started and reached the same point (I/O device, Direct3D
+  device, same audio-buffer crash, not confirmed by the user). That
+  was **reverted on request** (it runs another version's program): their loader files name
+  `game.exe` again and the copies are removed.
+* Tools written for it (scratch, not in the repository): a dump of the running process's image
+  with its sections laid out, a thread stack reader (`Wow64GetThreadContext`), a debugger that
+  starts the launcher with `DEBUG_PROCESS`, plants an `int3` at the entry point and logs DLL
+  loads, exceptions and thread exits.
+
+**To do before a pull request.** Check the four failing `config::`
+tests (stale `WAL_VSYNC` lists) against upstream master; unit test for nested `hide:`; decide about
+the 2.8 MB `ddraw.dll` files; build the Linux side; make the same focus, nested-hide and Alt-tap
+fixes part of the user's own 478 MB `arcade-loader.exe` (only `arcade-loader.fixed.exe` in the test
+package has them). The proposed split: (1) merged-image support, (2) BlazBlue, (3) launcher fixes,
+(4) the NESiCA payload, (5) profiles and index. Dragon Dance's dump folder still carries its
+supplier name: Windows keeps its two installed fonts (`font\F5AJCFDK.TTF`, `F5AJCFR7.TTF`) open
+after a killed run; sign out or restart, then rename it `Dragon Dance (Japan) (v1.04)`.
+
 ### 6.2b NESiCAxLive 2 (system `nesica2`, `crates/payload-nesica/src/nxl2.rs`)
 
 NESiCAxLive 2 games (Million Arthur Arcana Blood) import `NxL2Core.dll` instead of the FastIO
@@ -13934,7 +14099,7 @@ Games status, one row per game id (`<gameid>.windowsloader` in the dump, a Linux
 | `dariusburst-another-chronicle-ex` | Dariusburst Another Chronicle EX | nesica | works (user: 100%), 4 players, sound, test menu in Japanese | NESiCA I/O despite the typex2 folder; key darius, `WAL_FASTIO_COIN: counter`, `WAL_FASTIO_BOARDS: 2`, master volume knob at maximum (`WAL_FASTIO_ANALOG1: FF`, silent at 0), `WAL_ANSI_CODEPAGE: 932`, init.ini with JVS on (`files:`), 1.16 right-screen un-flip patch (same addresses); 2720x768 back buffer, fine with GE-Proton without gamescope |
 | `dark-awake` | Dark Awake: The King Has No Name | nesica | in fight | same as Chaos Breaker (same engine) |
 | `do-not-fall` | Do Not Fall: Run for Your Drink | nesica | works (user) | D: data in WindowsLoader |
-| `dragon-dance` | Dragon Dance | nesica | works (user), smoke and sparkle effects correct with d7vk; crash on applying saved display settings fixed by a code patch | run game.exe (NxL stand-in), native DirectMusic/dsound, d7vk (wined3d GL drew the particle effects with an opaque black background), code patch (frame drawn while applying the saved display settings, NULL effect object) |
+| `dragon-dance` | Dragon Dance | nesica | works (user) (2027-01-01: test menu fixed, version 1.04), smoke and sparkle effects correct with d7vk; crash on applying saved display settings fixed by a code patch | run game.exe (NxL stand-in), native DirectMusic/dsound, d7vk (wined3d GL drew the particle effects with an opaque black background), code patch (frame drawn while applying the saved display settings, NULL effect object) |
 | `elevator-action` | Elevator Action | nesica | works (user: 100%), 4:3 | 4:3 picture stretched over its 1280x768 back buffer: windowed 1280x768 (`WAL_D3D9_WINDOWED_SIZE`) in a screen-sized popup, presented to a centered 4:3 rectangle (`WAL_D3D9_ASPECT: "4:3"`), 60 fps (`WAL_D3D9_MAX_FPS`: no vsync in a window) |
 | `en-eins-perfektewelt` | EN-Eins Perfektewelt | nesica | works (user) | 1280x800, native dsound (nothing on screen with wine's dsound) |
 | `exception` | Exception | nesica | works fullscreen (user) | native dsound (no picture with wine's dsound), `WAL_SDL_FULLSCREEN` |
@@ -13943,7 +14108,7 @@ Games status, one row per game id (`<gameid>.windowsloader` in the dump, a Linux
 | `hyper-street-fighter-2` | Hyper Street Fighter II: The Anniversary Edition | nesica | works (user) | NESYS on ("server not connected" when disabled) |
 | `ikaruga` | Ikaruga | nesica | in game (user) | CRT D: redirection (storage error), `fakejapanese` |
 | `kof-2002-um` | The King of Fighters 2002 Unlimited Match | nesica | works (user) | `WAL_D3D9_QUERY_FIX` (event query polled into a 1-byte variable: DXVK writes 4 bytes over the saved EBP) |
-| `kof-98-umfe` | The King of Fighters '98 Ultimate Match Final Edition | nesica | works (user) | `WAL_D3D9_QUERY_FIX` (event query polled into a 1-byte variable: DXVK writes 4 bytes over the saved EBP) |
+| `kof-98-umfe` | The King of Fighters '98 Ultimate Match Final Edition | nesica | works (user); 2027-01-01: Japanese texts fixed (`WAL_ANSI_CODEPAGE` + `IsDBCSLeadByte`), test menu works, version assumed 1.00 | `WAL_D3D9_QUERY_FIX` (event query polled into a 1-byte variable: DXVK writes 4 bytes over the saved EBP) |
 | `kof-xiii-climax` | The King of Fighters XIII Climax | nesica | in game, movies | key file 303002.key, crypto plaintext reply, dshow find-filter, xact, remuxed opening.wmv |
 | `magical-beat` | Magical Beat | nesica | works (user) | key magicalbeat, plaintext key reply (stage controls), NESiCA card, free play option |
 | `nitroplus-blasterz` | Nitroplus Blasterz: Heroines Infinite Duel | nesica | works (user) | - |
@@ -13963,7 +14128,7 @@ Games status, one row per game id (`<gameid>.windowsloader` in the dump, a Linux
 | `the-rumble-fish-2` | The Rumble Fish 2 | nesica | works (user) | `.windowsloader`: `game\Game.exe` (loads `..\data`) |
 | `tottemo-e-mahjong` | Tottemo E Mahjong | nesica | works (user); test menu (TestMode.exe) crashes, TODO | run game.exe (NxL stand-in), patch 1280x768 -> 1280x800 limited to game2.exe (`WAL_PATCHES_EXE`) |
 | `trouble-witches-ac` | Trouble Witches AC: Amalgam no Joutachi | nesica | works (user) | - |
-| `ultra-street-fighter-4` | Ultra Street Fighter 4 | nesica | works (user: 100%), opening video | key usf4, hide Microsoft dinput8 (blocks on raw HID devices), 6-button map |
+| `ultra-street-fighter-4` | Ultra Street Fighter 4 | nesica | 2027-01-01: build [303203] v1.05 runs from its decrypted twin (user: version 1.05); builds [303201] and [303202] do NOT start: encrypted executables (TXCE), need decrypt work (6.2a). Earlier: works (user: 100%), opening video | key usf4, hide Microsoft dinput8 (blocks on raw HID devices), 6-button map |
 | `vampire-savior` | Vampire Savior: The Lord of Vampire | nesica | works (user) | NESYS on ("server not connected" when disabled) |
 | `yatagarasu` | Yatagarasu: Attack on Cataclysm | nesica | works (user: 100%), fullscreen with its side portraits, Japanese text | hide ReShade, `WAL_ANSI_CODEPAGE: 932`, language files with "MS Gothic" instead of "ＭＳ ゴシック" (`files`, fakejapanese: squares otherwise), picture drawn 854x480 in a 1280x720 back buffer and presented to 0,0 1280x720: `WAL_D3D9_WINDOWED_SIZE: 854x480` (also turns its fullscreen Reset windowed, drops the Present rectangles) in a screen-sized popup (`WAL_WINDOW_POPUP`, `WAL_WINDOW_SIZE: screen`) |
 | `hoshi-to-tsubasa-no-paradox` | Hoshi to Tsubasa no Paradox | nesica2 | works (user: 100%): NESiCA play (the loader's game server) and guest play; the touch screen drawn over the main picture, touched with the mouse (START or its button), shown / hidden with the pad's hotkey or Tab; battles across PCs (cabinet link) | `AcrGame-Win64-Shipping.exe` (Unreal 4.16, 64-bit) started by wal-loader; payload as `GALAXYIO.dll` (the two USB I/O boards, NESiCA reader); NESiCA hours, free play, the cabinet check and the game server (HTTP API + matching) from the payload; sub monitor window composed into the main one (Direct3D 11), Slate's place for it kept |

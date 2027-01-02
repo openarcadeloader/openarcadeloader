@@ -1,0 +1,22 @@
+# Senko no Ronde DUO: Dis-United Order 2.00 (G.rev) - template,
+# override values in userprofiles/nesica/senko-no-ronde-duo-v2.yaml.
+system: nesica
+name: 'Senko no Ronde DUO: Dis-United Order'
+
+# Direct3D 9 game. CRC 0x5f2f509b (another known build, 0x6c2d2657, is
+# generic: JVS only, no code patches).
+# xinput1_3.dll of the dump is Microsoft's: use wine's. Sound effects use
+# XAudio2 through registration-free COM (game.exe.manifest ->
+# Dlls.XAudio2.manifest -> the dump's XAudio2_4.dll), as on the NESiCA build:
+# hide them so the game gets wine's xaudio2.
+# dsound.dll and dbghelp.dll of the preservation dump are Microsoft's too (0xc0000142 otherwise).
+hide: [xinput1_3.dll, game.exe.manifest, Dlls.XAudio2.manifest, XAudio2_4.dll, dsound.dll, dbghelp.dll]
+
+# Buttons M S C A = b1-b4 (default mapping).
+
+# Control names (the GUI's mapping rows).
+controls:
+  b1: M
+  b2: S
+  b3: C
+  b4: A

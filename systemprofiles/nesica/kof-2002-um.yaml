@@ -5,7 +5,12 @@ name: The King of Fighters 2002 Unlimited Match
 
 # Direct3D 9 game (DXVK), imports the debug d3dx9d_42.dll shipped with it. No crypto key.
 # dinput8.dll of the dump is "Game Loader All RH" (a Type X loader hack): use wine's.
-hide: [dinput8.dll]
+hide: [dinput8.dll, d3d9.dll, d3d9d.dll]
+
+# Windows: the dump's d3d9 DLLs are hidden, so Windows' own Direct3D 9 drew a black screen; DXVK
+# (runtimes\x86\dxvk) draws the game. Its 1280x720 picture stays in the window's corner: scaled to the
+# screen, 16:9.
+windows_dxvk: true
 
 # Buttons A B C D: usual layout A=Button1 B=Button2 C=Button4 D=Button5 (2 rows of 3).
 # Virtual top row b1-b4 = A B C D.
@@ -18,6 +23,7 @@ native_map:
   b6: none
 
 env:
+  WAL_D3D9_ASPECT: "16:9"
   # It polls a Direct3D event query into a 1-byte variable at the top of its stack frame; DXVK
   # writes the whole 4-byte BOOL and overwrites the saved EBP: crash after the first frame.
   WAL_D3D9_QUERY_FIX: "1"

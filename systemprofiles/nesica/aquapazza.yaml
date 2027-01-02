@@ -4,8 +4,10 @@ system: nesica
 name: 'Aquapazza: Aquaplus Dream Match'
 
 # Direct3D 9 game (DXVK). No crypto key.
-# dinput8.dll of the dump is "Game Loader All RH" (a Type X loader hack): use wine's.
-hide: [dinput8.dll]
+# dinput8.dll of the dump is "Game Loader All RH" (a Type X loader hack), d3d9.dll, dsound.dll,
+# d3d8thk.dll and ksuser.dll are Microsoft's (2011): use wine's and DXVK (else the game ends with
+# 0xc0000142).
+hide: [dinput8.dll, d3d9.dll, dsound.dll, d3d8thk.dll, ksuser.dll]
 
 # Buttons A B C D = b1-b4 (default mapping).
 

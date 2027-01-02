@@ -11,6 +11,9 @@ tricks: [dmband, dmcompos, dmime, dmloader, dmscript, dmstyle, dmsynth, dmusic, 
 # Buttons 1-4 = b1-b4 (default mapping).
 
 env:
+  # Resolution=0: the game makes a 640x480 (4:3) device, shown over the whole screen. With the
+  # default Resolution=1 it made a 1280x768 device but drew its 640x480 picture in the top-left corner.
+  WAL_NESICA_REG: Resolution=0
   # The game wants 1280x768 fullscreen, not a mode Wine emulates: 1280x800, scaled to the screen.
   WAL_D3D9_FULLSCREEN_SIZE: 1280x800
 

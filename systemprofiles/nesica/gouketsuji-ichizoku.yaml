@@ -8,6 +8,10 @@ name: 'Gouketsuji Ichizoku: Matsuri Senzo Kuyou'
 # the dump's dgVoodoo (D3D8 / D3D9 to Direct3D 11) is used on native Windows (white window
 # without it); under Wine DXVK draws the game
 wine_hide: [D3D8.dll, D3D9.dll]
+# Windows, a dump without its own dgVoodoo (v1.0.1, 5058560 bytes): Windows' Direct3D 9
+# never showed the picture after the intro movie (black screen, the movie plays over it),
+# DXVK (runtimes\x86\dxvk) draws the game.
+windows_dxvk: true
 # Windows (the dump's dgVoodoo for DirectDraw): its settings ran it full screen at 1280x768, the
 # window that size in the screen's corner; windowed borderless at the screen's size, the
 # picture scaled with its aspect kept.

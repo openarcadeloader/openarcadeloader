@@ -1,7 +1,7 @@
-# BlazBlue Central Fiction 2.01 (NESiCAxLive) - template, override values in
+# BlazBlue Central Fiction (NESiCAxLive) - template, override values in
 # userprofiles/nesica/blazblue-central-fiction.yaml.
 system: nesica
-name: BlazBlue Central Fiction 2.01
+name: BlazBlue Central Fiction
 
 # Direct3D 9 game: through DXVK (default).
 
@@ -10,9 +10,25 @@ name: BlazBlue Central Fiction 2.01
 env:
   # encrypted data: crypto service with the BlazBlue Central Fiction key
   WAL_NESICA_KEY: bbcf
-  # shop hours check (test menu OPEN/CLOSE TIME) always "open": otherwise NESiCA is
-  # disabled after closing time with a red "closing time has passed" banner
-  WAL_PATCHES: "0x7EA80:B801000000C3"
+  # the card's reissue test (NESYS 0x10) answered 27 (no reissue reserved, WAL_NESYS_REGISTER): the game then reads the card
+  # (status 1 left 'DATA READING' counting down on the character select). A returning card loads
+  # straight to the character select: the payload names the card in the saved card XML answers
+  WAL_NESYS_REGISTER: "1"
+
+# shop hours check (test menu OPEN/CLOSE TIME) always "open" (`mov eax, 1; ret`): otherwise NESiCA
+# is disabled after closing time with a red "closing time has passed" banner. The function is the
+# same code in every version, at another address: one patch per executable (its MD5), versions
+# 1.01.00 to 2.01.00.
+exe_env:
+  8c7b9a6110b6fcfadb5c0a193ec49c43: {WAL_PATCHES: "0x71930:B801000000C3"}  # 1.01.00
+  648a7f44404855f59eeefcb76019f642: {WAL_PATCHES: "0x72040:B801000000C3"}  # 1.10.00
+  ba05137affc0c65603b67ac1e763e343: {WAL_PATCHES: "0x75170:B801000000C3"}  # 1.20.00
+  3e85f86da1402e4d593a564530648e72: {WAL_PATCHES: "0x75280:B801000000C3"}  # 1.20.01
+  84a0c13b9fb041095a6c79ff807fe604: {WAL_PATCHES: "0x7C2A0:B801000000C3"}  # 1.30.00
+  c6b4db82f8b7b4dcf574ac785ce67cc1: {WAL_PATCHES: "0x7C2D0:B801000000C3"}  # 1.30.01
+  b2b7669056638542b6b020312f359241: {WAL_PATCHES: "0x7E8D0:B801000000C3"}  # 2.00.00
+  eb0b7f0bc224167999462df66ecf9a7d: {WAL_PATCHES: "0x7E990:B801000000C3"}  # 2.00.01
+  55e484b3ddff38b17da83b34f871cbca: {WAL_PATCHES: "0x7EA80:B801000000C3"}  # 2.01.00
 
 # Control names (the GUI's mapping rows).
 controls:

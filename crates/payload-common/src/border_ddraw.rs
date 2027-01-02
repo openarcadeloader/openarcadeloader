@@ -1093,6 +1093,17 @@ fn hook() -> bool {
     if crate::border::config().is_none() && !SCALE.load(Ordering::Relaxed) {
         return false;
     }
+    // A program of the game drawing with another API (Dragon Dance's test menu, game_test.exe:
+    // Direct3D 9, started by a launcher stub that imports none): no DirectDraw object made here.
+    // The ddraw.dll of the folder (DDrawCompat) loaded in it put its own presentation window,
+    // white, over the game's. (The scaling only: a Sinden frame keeps its own way.)
+    if crate::border::config().is_none()
+        && crate::iat::imports_any(&["d3d8.dll", "d3d9.dll", "d3d10.dll", "d3d11.dll", "dxgi.dll", "opengl32.dll"])
+        && !crate::iat::imports_any(&["ddraw.dll"])
+    {
+        log!("ddraw: not hooked in this program (it draws with Direct3D or OpenGL)");
+        return false;
+    }
     unsafe {
         let mut module = GetModuleHandleA(c"ddraw.dll".as_ptr().cast());
         if module.is_null() {

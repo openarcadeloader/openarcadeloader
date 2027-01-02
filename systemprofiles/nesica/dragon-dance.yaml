@@ -26,7 +26,20 @@ graphics: d7vk
 env:
   WAL_PATCHES: "0xF804:8B0DA4BF7C0085C97517EB20909090"
   WAL_PATCHES_EXE: game_liong.exe
+  # The game takes the first winmm mixer's speakers line and volume and stops with "Unable to
+  # initialize audio mixer" when a call fails (an HDMI or S/PDIF output has neither): ignored.
+  WAL_MIXER_IGNORE: "1"
+  # Windows' own DirectDraw: after its mode change the picture goes to a system memory surface
+  # of the mode's size that only a real mode change shows (the emulated one: black screen).
+  WAL_DDRAW_MODE_EMULATION: "0"
+  # The test menu (game_test.exe, Direct3D 9) sized its font from the 150% screen: 1.5 times too
+  # big, its lines over one another and the version line cut at the edge.
+  WAL_DPI_UNAWARE_EXE: game_test.exe
 
 # Control names (the GUI's mapping rows).
 controls:
   b1: Button
+
+# The preservation dump has no ddraw.dll (DDrawCompat: full screen, 4:3 kept): the image's.
+files:
+  ddraw.dll: systemprofiles/nesica/files/dragon-dance/ddraw.dll

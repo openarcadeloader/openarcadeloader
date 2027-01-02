@@ -5,7 +5,7 @@ name: 'Nitroplus Blasterz: Heroines Infinite Duel'
 
 # Direct3D 9 game (DXVK), XAudio2. No crypto key.
 # ksuser.dll of the dump is Microsoft's: use wine's.
-hide: [ksuser.dll]
+hide: [ksuser.dll, dinput8.dll, d3d9.dll, dsound.dll, d3d8thk.dll]
 
 # Buttons 1-6 = b1-b6 (default mapping).
 

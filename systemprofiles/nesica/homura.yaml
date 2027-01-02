@@ -8,6 +8,13 @@ tricks: [dmband, dmcompos, dmime, dmloader, dmscript, dmstyle, dmsynth, dmusic, 
 
 # Direct3D 8 game (DXVK d3d8).
 
+# The game reads its save files HMR_SYS.dat and HMR_RANK.dat of the D: folder at start-up and
+# stops with "file open error" (SIOMan) when they do not exist, as in the preservation dump
+# (the cabinet had them): empty ones, put in the folder beside the game's other D: files.
+files:
+  WindowsLoader/HMR_SYS.dat: systemprofiles/nesica/files/homura/HMR_SYS.dat
+  WindowsLoader/HMR_RANK.dat: systemprofiles/nesica/files/homura/HMR_RANK.dat
+
 # Buttons A, B = b1, b2 (default mapping).
 
 # Control names (the GUI's mapping rows).

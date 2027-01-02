@@ -8,7 +8,9 @@ name: 'Dark Awake: The King Has No Name'
 # the GM DLS sound bank.
 tricks: [dmband, dmcompos, dmime, dmloader, dmscript, dmstyle, dmsynth, dmusic, dmusic32, dsound, dswave, dsdmo, gmdls]
 # dinput8.dll, dinput.dll, dmusic.dll and dsound.dll of the dump are Microsoft's: use wine's.
-hide: [dinput8.dll, dinput.dll, dmusic.dll, dsound.dll]
+hide: [dinput8.dll, dinput.dll, dmusic.dll, dsound.dll, d3d8.dll, d3d8thk.dll, d3d9.dll, d3dim.dll, d3dim700.dll, d3dpmesh.dll, d3dramp.dll, d3drm.dll, d3dxof.dll]
+# (the dump's Direct3D 8 DLLs are Windows XP's: native Windows loads them from the game's folder
+# before its own, and the game ends with 0xc0000142)
 
 # Buttons 1-4 = b1-b4 (default mapping).
 

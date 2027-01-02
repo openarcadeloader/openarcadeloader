@@ -53,6 +53,8 @@ mod crypttrace;
 mod densha;
 mod drive;
 mod fastio;
+mod keyboard;
+mod mixer;
 // 64-bit only (Figureheads Ace)
 #[cfg(target_pointer_width = "64")]
 mod figureheads;
@@ -159,6 +161,8 @@ pub extern "system" fn DllMain(module: HINSTANCE, reason: u32, _reserved: *mut c
         // The game reads its settings before opening the I/O driver: write them now.
         wal_payload_common::nesica_registry::init();
         drive::init();
+        mixer::init();
+        keyboard::init();
         // after drive: its CreateFile hooks chain in front of the D: redirection
         rfid::init();
         fastio::init();

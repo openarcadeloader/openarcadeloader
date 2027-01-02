@@ -36,8 +36,9 @@ pub fn init() {
             modules.push(base);
         }
     }
-    for base in modules {
-        install(base, false);
+    for (i, base) in modules.into_iter().enumerate() {
+        // the game itself also sees the code page from GetACP (its own lead byte tests)
+        install(base, i == 0);
     }
     if let Ok(names) = std::env::var("WAL_ANSI_CODEPAGE_DLLS") {
         let mut pending: Vec<String> = names.split(',').map(str::trim)
@@ -87,12 +88,24 @@ fn install(base: usize, report_acp: bool) {
         if report_acp {
             iat::hook_module(base, "kernel32.dll", "GetACP", get_acp as *const () as usize);
         }
+        // a game that finds the double-byte characters of its texts itself (King of Fighters '98:
+        // each Shift-JIS character drawn as two single-byte ones, a box and a stray letter)
+        iat::hook_module(base, "kernel32.dll", "IsDBCSLeadByte", is_dbcs_lead_byte as *const () as usize);
+        iat::hook_module(base, "kernel32.dll", "GetCPInfo", get_cp_info as *const () as usize);
         iat::hook_module(base, "gdi32.dll", "GetGlyphOutlineA", glyph_outline_a as *const () as usize);
         iat::hook_module(base, "gdi32.dll", "GetCharABCWidthsA", char_abc_widths_a as *const () as usize);
     }
 }
 
 unsafe extern "system" fn get_acp() -> u32 { CODEPAGE.load(Ordering::Relaxed) }
+
+unsafe extern "system" fn is_dbcs_lead_byte(byte: u8) -> i32 {
+    unsafe { windows_sys::Win32::Globalization::IsDBCSLeadByteEx(CODEPAGE.load(Ordering::Relaxed), byte) }
+}
+
+unsafe extern "system" fn get_cp_info(cp: u32, info: *mut windows_sys::Win32::Globalization::CPINFO) -> i32 {
+    unsafe { windows_sys::Win32::Globalization::GetCPInfo(codepage(cp), info) }
+}
 
 fn codepage(cp: u32) -> u32 {
     if cp == CP_ACP || cp == CP_THREAD_ACP || cp == system_acp() { CODEPAGE.load(Ordering::Relaxed) } else { cp }

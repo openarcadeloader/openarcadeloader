@@ -5,6 +5,15 @@ name: Space Invaders
 
 # Direct3D 9 game (DXVK). No crypto key.
 
+# The game asks for one device over all the monitors ("MultiHead"): refused once borderless with
+# 2 monitors on Windows ("MTS system initialization failed"). The first screen only.
+env:
+  WAL_D3D9_ADAPTERS: "1"
+
+# Needs Dic32.dll (the Type X dictionary library, 64 KB): the preservation dump does not ship it,
+# the Samurai Spirits Sen and Spica Adventure dumps do. Put it in the game's folder, or point
+# `files:` at it in userprofiles/nesica/space-invaders.yaml.
+
 # Button Shoot = b1 (default mapping).
 
 # Control names (the GUI's mapping rows).

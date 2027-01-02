@@ -2441,7 +2441,11 @@ mod pads {
         }
         let g = if guid.is_null() { None } else { Some(unsafe { std::slice::from_raw_parts(guid, 16) }) };
         let pad = (0..COUNT.load(Ordering::Relaxed)).find(|&i| g == Some(instance(i).as_slice()));
-        log!("dinput: CreateDevice({})", pad.map_or("another device".to_string(), |i| name(i)));
+        log!(
+            "dinput: CreateDevice({}) guid {:02x?}",
+            pad.map_or("another device".to_string(), |i| name(i)),
+            g.unwrap_or(&[])
+        );
         let device: &Object = match (pad, wide) {
             (Some(i), false) => &PADS_A[i],
             (Some(i), true) => &PADS_W[i],

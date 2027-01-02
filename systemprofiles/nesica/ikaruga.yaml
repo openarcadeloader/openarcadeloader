@@ -7,6 +7,12 @@ name: Ikaruga
 # Text is drawn with GDI fonts "MS UI Gothic" (Japanese): aliases to Source Han Sans.
 tricks: [fakejapanese]
 
+# Windows on a western code page: the Shift-JIS menu text showed as boxes; the game's ANSI text
+# calls and its GDI font names are read as Shift-JIS (MS UI Gothic is on the PC).
+env:
+  WAL_ANSI_CODEPAGE: "932"
+  WAL_FONT_CODEPAGE: "932"
+  WAL_JP_FONT_ALL: "1"
 # Buttons Fire, Polarity, Release = b1-b3 (default mapping).
 
 # Control names (the GUI's mapping rows).

@@ -249,6 +249,9 @@ struct App {
     favourites: BTreeSet<String>,
     /// Only the games of these arcade systems (empty: all), saved in [`SETTINGS`].
     platforms: BTreeSet<String>,
+    /// The version folder chosen per game in a merged image (none: the newest), saved in
+    /// [`SETTINGS`].
+    versions: BTreeMap<String, String>,
     /// Launch with debug logs (`--debug`), this session only.
     debug_logs: bool,
     /// Every game launched without its bezel artwork (`--no-bezel`), saved in [`SETTINGS`].
@@ -387,7 +390,7 @@ impl App {
         };
         drop(profiles);
         games.sort_by_key(|g| g.name.to_lowercase());
-        let Settings { no_bezel, stretch_43, installed_only, favourites_only, favourites, mut platforms } = read_settings(&root);
+        let Settings { no_bezel, stretch_43, installed_only, favourites_only, favourites, mut platforms, versions } = read_settings(&root);
         // one no game has any more would hide every game, unlisted
         platforms.retain(|p| games.iter().any(|g| g.platform == *p));
         let gamedirs = read_gamedirs(&root).unwrap_or_else(|e| {
@@ -433,6 +436,7 @@ impl App {
             favourites_only,
             favourites,
             platforms,
+            versions,
             debug_logs: false,
             no_bezel,
             stretch_43,
@@ -818,11 +822,15 @@ impl App {
             return match self.images.get(&path) {
                 None => DumpState::Checking,
                 Some(Err(e)) => DumpState::Error(e.clone()),
-                Some(Ok(files)) => match files.iter().find(|f| f.id.eq_ignore_ascii_case(&slug)) {
-                    Some(_) if files.len() > 1 => DumpState::Error(format!(
-                        "several .{DUMP_EXT} files in this image ({}): one per image",
-                        files.iter().map(|f| f.id.as_str()).collect::<Vec<_>>().join(", ")
-                    )),
+                Some(Ok(files)) => match self
+                    .versions
+                    .get(&g.id)
+                    .and_then(|v| files.iter().find(|f| f.id.eq_ignore_ascii_case(&slug) && f.key() == v))
+                    .or_else(|| squashfs::newest(files.iter().filter(|f| f.id.eq_ignore_ascii_case(&slug))))
+                {
+                    // an image holding several games or versions: the chosen one of this game (else
+                    // the newest), `<image>#<folder>`
+                    Some(f) if files.len() > 1 => DumpState::Ready { target: PathBuf::from(format!("{}#{}", path.display(), f.key())), exe: f.exe.clone() },
                     Some(f) => DumpState::Ready { target: path, exe: f.exe.clone() },
                     None if files.is_empty() => DumpState::Error(format!("no .{DUMP_EXT} file at this image's root")),
                     None => DumpState::Error(format!(
@@ -1356,6 +1364,7 @@ impl App {
             favourites_only: self.favourites_only,
             favourites: self.favourites.clone(),
             platforms: self.platforms.clone(),
+            versions: self.versions.clone(),
         };
         self.status = match write_settings(&self.root, &settings) {
             Ok(()) => format!("saved {}", self.root.join(USER_PROFILES).join(SETTINGS).display()),
@@ -1706,11 +1715,53 @@ impl App {
                 ),
                 DumpState::Checking => ui.weak("reading the image…"),
                 DumpState::Ready { exe, .. } if is_image => {
-                    ui.weak(format!("✔ {slug}.{ext} in the image: {exe} (mounted with an overlay for its writes)"))
+                    // a merged image: its games (each with its own writes)
+                    let merged = match path.as_ref().and_then(|p| self.images.get(p)) {
+                        Some(Ok(files)) if squashfs::is_merged(files) => {
+                            format!(" · merged image: {} games ({})", files.len(), files.iter().map(|f| f.key()).collect::<Vec<_>>().join(", "))
+                        }
+                        _ => String::new(),
+                    };
+                    ui.weak(format!("✔ {slug}.{ext} in the image: {exe} (mounted with an overlay for its writes){merged}"))
                 }
                 DumpState::Ready { exe, .. } => ui.weak(format!("✔ {exe}")),
                 DumpState::Error(e) => ui.colored_label(ui.visuals().error_fg_color, e),
             };
+            // a merged image holding several versions of this game: the one to launch (saved)
+            let keys = match path.as_ref().and_then(|p| self.images.get(p)) {
+                Some(Ok(files)) if is_image => squashfs::game_versions(files, &slug),
+                _ => Vec::new(),
+            };
+            if keys.len() > 1 {
+                // (a pin on the newest is the same as following it)
+                let chosen = self.versions.get(&id).filter(|v| keys.contains(v) && **v != keys[0]).cloned();
+                let newest = format!("{} (newest)", keys[0]);
+                let mut pick: Option<Option<String>> = None;
+                ui.horizontal(|ui| {
+                    ui.label("Version:");
+                    egui::ComboBox::from_id_salt(format!("version-{id}"))
+                        .selected_text(chosen.clone().unwrap_or_else(|| newest.clone()))
+                        .width(460.0)
+                        .show_ui(ui, |ui| {
+                            // the newest once: following it (no pin) is the default
+                            if ui.selectable_label(chosen.is_none(), &newest).clicked() {
+                                pick = Some(None);
+                            }
+                            for k in keys.iter().skip(1) {
+                                if ui.selectable_label(chosen.as_deref() == Some(k.as_str()), k).clicked() {
+                                    pick = Some(Some(k.clone()));
+                                }
+                            }
+                        });
+                });
+                if let Some(p) = pick {
+                    match p {
+                        Some(k) => self.versions.insert(id.clone(), k),
+                        None => self.versions.remove(&id),
+                    };
+                    self.save_settings();
+                }
+            }
         });
     }
 
@@ -3024,6 +3075,9 @@ struct Settings {
     /// The arcade systems listed (empty: all).
     #[serde(default)]
     platforms: BTreeSet<String>,
+    /// `<system>/<game>` -> the version folder chosen in a merged image (none: the newest).
+    #[serde(default)]
+    versions: BTreeMap<String, String>,
 }
 
 fn read_settings(root: &Path) -> Settings {
@@ -3083,7 +3137,15 @@ fn scan_dir(root: &Path, dir: &Path) -> ScanResult {
         if file.extension().is_some_and(|e| e.eq_ignore_ascii_case(squashfs::EXT)) {
             let res = squashfs::dump_files(file).map_err(|e| format!("{e:#}"));
             match &res {
-                Ok(f) => r.found.extend(f.iter().map(|f| (f.id.to_ascii_lowercase(), file.clone()))),
+                // (one entry per game, whatever its versions)
+                Ok(f) => {
+                    for d in f {
+                        let found = (d.id.to_ascii_lowercase(), file.clone());
+                        if !r.found.contains(&found) {
+                            r.found.push(found);
+                        }
+                    }
+                }
                 Err(e) => r.errors.push(e.clone()),
             }
             r.images.push((file.clone(), res));

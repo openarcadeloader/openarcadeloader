@@ -251,6 +251,9 @@ env:
 # Split screen (WAL_SPLITSCREEN): environment over env, for each instance (all: {...}) or one
 # ("2": {...}, e.g. a card of its own).
 splitscreen_env: {}
+# Environment over env for one version of the game's executable, by its MD5 (the versions of a
+# merged image: a code patch (WAL_PATCHES) is at another address in each).
+exe_env: {}
 # The game's own options, for the GUI's Options tab (only games declaring any show it):
 # its environment variables with a label, a control (text, a bool 1/0 checkbox, a number
 # (slider when min and max are set), a choice among the values), a range and a hover

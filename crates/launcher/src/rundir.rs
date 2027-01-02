@@ -244,6 +244,16 @@ pub fn build_tree(run_dir: &Path, game_dir: &Path, hide: &[String], real: &[Path
             dirs.insert(cur.clone());
         }
     }
+    // a hidden path with folders ("data/default/rank.dat"): those folders are real ones too, the
+    // file hidden in its own (a single link to the whole "data" folder kept it)
+    for h in hide.iter().filter(|h| h.contains(['/', '\\'])) {
+        let path = PathBuf::from(h.replace('\\', "/"));
+        let mut cur = PathBuf::new();
+        for part in path.parent().into_iter().flat_map(Path::iter) {
+            cur.push(part);
+            dirs.insert(cur.clone());
+        }
+    }
     let installed: BTreeSet<PathBuf> = payloads.iter().map(|(_, p)| p.clone()).collect();
     remove_stale(run_dir, &installed, &dirs)?;
     let mut skipped = Vec::new();
@@ -339,6 +349,15 @@ fn level(run_dir: &Path, game_dir: &Path, rel: &Path, hide: &[String], dirs: &BT
     let children: Vec<&PathBuf> = dirs.iter().filter(|d| d.parent() == Some(rel)).collect();
     let mut level_hide = hide.to_vec();
     level_hide.extend(children.iter().filter_map(|d| d.file_name()).map(|n| n.to_string_lossy().into_owned()));
+    // the hidden paths with folders: their last name, in their folder
+    for h in hide.iter().filter(|h| h.contains(['/', '\\'])) {
+        let path = PathBuf::from(h.replace('\\', "/"));
+        if path.parent().unwrap_or(Path::new("")) == rel
+            && let Some(name) = path.file_name()
+        {
+            level_hide.push(name.to_string_lossy().into_owned());
+        }
+    }
     let here: Vec<(&Path, &str)> = payloads
         .iter()
         .filter(|(_, p)| p.parent().unwrap_or(Path::new("")) == rel)

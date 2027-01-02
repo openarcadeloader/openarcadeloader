@@ -19,6 +19,12 @@ env:
   # otherwise NESiCA is disabled after closing time with a red "closing time has passed" banner
   WAL_PATCHES: "0x6C9D0:B801000000C3"
 
+# The shop hours function above is at another address in the earlier builds (same code): one
+# patch per executable (its MD5). The default address is the 1.03 build's.
+exe_env:
+  fd381ee5065d01a423cf95fe341828ba: {WAL_PATCHES: "0x6C880:B801000000C3"}  # build 302102
+  916940d3930f7a64a758c85b5ca4e68a: {WAL_PATCHES: "0x6C830:B801000000C3"}  # build 302103
+
 # Control names (the GUI's mapping rows).
 controls:
   b1: A

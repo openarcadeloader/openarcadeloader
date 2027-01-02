@@ -21,14 +21,20 @@
 - {game: americas-army, exe: System/armyops-bin, size: 12502584, md5: c7f72056184f1df6e7049c86ee1e72f5}
 - {game: angry-birds, exe: game, size: 16228352, md5: ad18b1457b8548a1cd8ef5575c991ffd}
 - {game: aquapazza, exe: Game.exe, size: 4755456, md5: 6447aa591b61c6cbed66dc353089153e}
+- {game: aquapazza, exe: game.exe, size: 4755456, md5: ffd0f9b8657812a2c9eb95c4adf1d99e}
 - {game: arcana-heart-2, exe: game.exe, size: 2383872, md5: 485a0149d85ea4549b9d8982d9815548}
 - {game: arcana-heart-3-lmss, exe: game.exe, size: 73940992, md5: 46de28a80b8e0f73b89efbf6da16585e}
+- {game: arcana-heart-3-lmss, exe: game.exe, size: 73936896, md5: 42e034277d4b2e642ed3d0dcf74e73dd}
+- {game: arcana-heart-3-lmss, exe: game.exe, size: 5480448, md5: 10ce20b9a5f77e5ce8ad7eabf84940b3}
+- {game: arcana-heart-3-lmss, exe: game.exe, size: 5484544, md5: 0ecc562f0a8b3a86c8a99ef1b3979b03}
+- {game: arcana-heart-3-lmss, exe: game.exe, size: 70676480, md5: 3e9a8db5741e14b3d2190b0de7269cbd}
 - {game: arctic-thunder, exe: Artic Thunder/Midway games/Arctic Thunder/snow.exe, size: 1396785, md5: 9ee95195f9569519aaf8bef59ce6ac26}
 - {game: ballistics, exe: Ballistics.exe, size: 1236992, md5: a14a3b5ff145a168ed5c5e2f3055147d}
 - {game: barrel-of-monkeys, exe: game, size: 10616340, md5: f2a95ed633e2afa70da5a827e7319b7e}
 - {game: batman, exe: sdaemon.exe, size: 8455168, md5: 4407094766df28fbcaf9217d9305db7a}
 - {game: battle-fantasia, exe: game.exe, size: 1642496, md5: 46322372bcf455d04a0ac622d240763f}
 - {game: battle-fantasia-nesica, exe: game.exe, size: 1654784, md5: 21dda9bbe27a6ef9817f5221cc93164a}
+- {game: battle-fantasia-nesica, exe: game.exe, size: 1642496, md5: 40bd0b4ba5df2c184353b47fdf331137}
 - {game: battle-gear-4, exe: game.exe, size: 4018176, md5: 12ca122ae0965fee01bb7c15f3a03b38}
 - {game: battle-gear-4-tuned, exe: game.exe, size: 4407296, md5: da1ede28d930d3c722eccda8fc30262b}
 - {game: battle-gear-4-tuned, exe: game.exe, size: 4407296, md5: 4c1bcaca5eb94d59167566a0f2e79c90}
@@ -48,10 +54,27 @@
 - {game: blade-strangers, exe: himekaku.exe, size: 6528000, md5: 8e7881b825d9354ad6a2ea66da9655db}
 - {game: blade-strangers-apm3, exe: himekaku.exe, size: 7019520, md5: 4e765f07eff3ba91f03828a0fa086446}
 - {game: blazblue-calamity-trigger, exe: game.exe, size: 2744320, md5: f5b6ec8bbc7c05f67fc6c4889ac4c149}
+- {game: blazblue-central-fiction, exe: game.exe, size: 4660736, md5: 8c7b9a6110b6fcfadb5c0a193ec49c43}
+- {game: blazblue-central-fiction, exe: game.exe, size: 4718592, md5: 648a7f44404855f59eeefcb76019f642}
+- {game: blazblue-central-fiction, exe: game.exe, size: 4820480, md5: ba05137affc0c65603b67ac1e763e343}
+- {game: blazblue-central-fiction, exe: game.exe, size: 4820992, md5: 3e85f86da1402e4d593a564530648e72}
+- {game: blazblue-central-fiction, exe: game.exe, size: 5233664, md5: 84a0c13b9fb041095a6c79ff807fe604}
+- {game: blazblue-central-fiction, exe: game.exe, size: 5233664, md5: c6b4db82f8b7b4dcf574ac785ce67cc1}
+- {game: blazblue-central-fiction, exe: game.exe, size: 5244928, md5: b2b7669056638542b6b020312f359241}
+- {game: blazblue-central-fiction, exe: game.exe, size: 5245440, md5: eb0b7f0bc224167999462df66ecf9a7d}
 - {game: blazblue-central-fiction, exe: game.exe, size: 5245952, md5: 55e484b3ddff38b17da83b34f871cbca}
 - {game: blazblue-chronophantasma, exe: game.exe, size: 4219904, md5: e0b1725a538d9fce5cf4ce780f87996d}
+- {game: blazblue-chronophantasma, exe: game.exe, size: 4110848, md5: b52da0fe71d42024e968947eef6c12b7}
+- {game: blazblue-chronophantasma, exe: game.exe, size: 4110848, md5: 0a41c3a5d764fa61a9a8f724a9bca230}
+- {game: blazblue-chronophantasma, exe: game.exe, size: 4111872, md5: 5671096b16961811dcb2b1d08d5e5cf5}
+- {game: blazblue-chronophantasma, exe: game.exe, size: 4888576, md5: 8ae51aa9672ba9a6c78c7abbf87f6a9d}
+- {game: blazblue-chronophantasma, exe: game.exe, size: 4071424, md5: 85a711752982f73c1a8c022f41756ddd}
+- {game: blazblue-chronophantasma, exe: game.exe, size: 4219392, md5: 0ef18f3afd6bb2c0cea2f7d5117b69b6}
+- {game: blazblue-chronophantasma, exe: game.exe, size: 4219392, md5: 793bfeaa67a518f1a3bbcd422b50b2bc}
+- {game: blazblue-chronophantasma, exe: game.exe, size: 4219904, md5: c773c6a0443f4ae4112e12a732cc5f81}
 - {game: blazblue-continuum-shift, exe: game.exe, size: 3928064, md5: f50d184bd9b65d4b23901aa7940d5692}
 - {game: blazblue-continuum-shift-2, exe: game.exe, size: 5238784, md5: 8cb6c75e19f9cb5b89d03fd284d7d723}
+- {game: blazblue-continuum-shift-2, exe: game.exe, size: 5443584, md5: 25a74a0226c4193f3a27a790a698cd7f}
 - {game: blazblue-cross-tag-battle, exe: Game.exe, size: 6739968, md5: 2fce9b3974536208e754405b57c22a2c}
 - {game: blazing-angels, exe: Bin/MainR.exe, size: 3805184, md5: 2e1d54494813d6e0a7c2d5abd559ddef}
 - {game: block-king-ball-shooter, exe: game.exe, size: 3454976, md5: f6a075f6a4ea2c4879203d27e646b2be}
@@ -72,6 +95,11 @@
 - {game: chaos-breaker-typex, exe: game.exe, size: 393216, md5: 0230b32f4870daa71d5fa7ccf771bab2}
 - {game: chaos-code-103, exe: game.exe, size: 1115136, md5: 7dcd9503852049b5a24d03a838fcf547}
 - {game: chaos-code-211, exe: game.exe, size: 1374720, md5: a5ea9d920663e72ae5c85180ab662ecb}
+- {game: chaos-code-211, exe: game.exe, size: 1370112, md5: be03bc0503e7c88df04e71d9931b50b0}
+- {game: chaos-code-211, exe: game.exe, size: 1339904, md5: 137d38a1cc045c677996ebb526991dad}
+- {game: chaos-code-211, exe: game.exe, size: 1342464, md5: 72db85695ce5dd596f4ba93b0333f2fc}
+- {game: chaos-code-211, exe: game.exe, size: 1324544, md5: 6faa001cac6793f1ea8e90db5a10a964}
+- {game: chaos-code-211, exe: game.exe, size: 1326080, md5: b6c8834d1d3b436455d3f8b3d1e67b3a}
 - {game: chaos-code-ringwide, exe: game.exe, size: 1742336, md5: ba933a5b2c1261bbf99fe8ac0991f313}
 - {game: chase-chase-jokers, exe: chaseproject.exe, size: 653824, md5: 8f31f67e1de732859effe3aab4663a6d}
 - {game: chase-hq-2, exe: game.exe, size: 1949696, md5: 35ad9d7610a4c4ad246bf95fac2fb1ea}
@@ -99,6 +127,7 @@
 - {game: crazy-speed-arcade, exe: release/Client_r.exe, size: 5332992, md5: 2bff59462a1d23e416cc8dfff4ad68ac}
 - {game: crazy-tower, exe: Adrenaline_CrazyTower.exe, size: 666624, md5: 619931044173e22ef213e91ffacd6d1c}
 - {game: crimzon-clover, exe: game.exe, size: 3868160, md5: 0cae020b4b55ee44b87fe6c19a9ab4fc}
+- {game: crimzon-clover, exe: game.exe, size: 3864064, md5: 1d89612566957fd8857daba30d794bea}
 - {game: crossbeats-rev, exe: App/Rev_v11.exe, size: 12412416, md5: 2a709743da5fa9a192d31c0c5f38f510}
 - {game: crossbeats-rev-sunrise, exe: Rev_v11.exe, size: 9925632, md5: cd228e6e49e54d7b354127ac52545de0}
 - {game: crossfire, exe: med_pball, size: 161492, md5: d745b6ea1d422685d12d35c5fc1f5010}
@@ -191,6 +220,7 @@
 - {game: goonya-fighter, exe: game/Goonya Fighter.exe, size: 648704, md5: b2fb3e126de7b97bf23d0078910140f9}
 - {game: gouketsuji-ichizoku, exe: game.exe, size: 5058560, md5: 1a96a93a6383b7dbf6d84318c7fcf684}
 - {game: gouketsuji-ichizoku-typex2, exe: game.exe, size: 5070848, md5: f3bc670e7b15d815188895330a7b4c84}
+- {game: gouketsuji-ichizoku-typex2, exe: game.exe, size: 5070848, md5: 67c531455906bd225c4369d2dd714e10}
 - {game: grid, exe: Sega/Grid/GRID.exe, size: 14047744, md5: d0f1db41c83965e62ec912c871464a5d}
 - {game: groove-coaster-2, exe: game.exe, size: 3405312, md5: 64b3ea053931042074407020e9327ed6}
 - {game: groove-coaster-4, exe: game.exe, size: 3691008, md5: b13ca7bbfa6f4968555adc60a1b19839}
@@ -240,6 +270,7 @@
 - {game: hydro-thunder, exe: VCThunder.exe, size: 18000, md5: b65ba5ad639d29e495479beeaeb60eab, marker: hydro/HYDRO.EXE, marker_size: 2239936}
 - {game: hyper-sports-2011-remake, exe: KC2/AMSports.exe, size: 1654784, md5: a3bd28012a520b760acb17300b88f0c2}
 - {game: hyper-street-fighter-2, exe: game.exe, size: 13081088, md5: c25a5d71a0fcabc6278fcfc45320d4f4}
+- {game: hyper-street-fighter-2, exe: game.exe, size: 13080576, md5: 67c57874642eb896e438bf9d911adab4}
 - {game: ice-age-icebreaker, exe: game, size: 6678000, md5: c21052e2784de62b2a4594cb9b8c6653}
 - {game: id4-exp-rev-d, exe: id4.elf, size: 12902049, md5: 35174c46b8ab3499571ae4a0de985bd8}
 - {game: id4-rev-b, exe: id4.elf, size: 12727859, md5: 3cc8adab3609d596a5d6910772a76621}
@@ -267,6 +298,7 @@
 - {game: kasiori, exe: kasiori.exe, size: 650752, md5: 0de1eabb65ca6f0c84680b3799daca63}
 - {game: kemono-friends-3-planet-tours, exe: App/UnityApp/Parade.exe, size: 639488, md5: 12998d72bdb526ba1ded1260ef1f5621}
 - {game: king-of-fighters-maximum-impact-regulation-a, exe: game.exe, size: 8454144, md5: 45a1c508d6a8977af0aa96ef374b8bce}
+- {game: king-of-fighters-maximum-impact-regulation-a, exe: game.exe, size: 8454144, md5: 317dbafce582ad1c1ee037437c6bd736}
 - {game: king-of-fighters-xii, exe: game.exe, size: 2961408, md5: 1da0cb35a578f512d6c4460b509abfae}
 - {game: king-of-fighters-xiii, exe: game.exe, size: 3575808, md5: 44fef7b12ed879fcc501a3ec25954ec7}
 - {game: ko-drive, exe: exe/M-DriveR_RingWide old.exe, size: 5307904, md5: 4554083a83cb69ec91caf08993b0550e}
@@ -358,6 +390,12 @@
 - {game: nirin, exe: a.elf, size: 9964184, md5: 2bd00987a632070eee7276bbae778fc2}
 - {game: nitro-trucks, exe: game, size: 31917279, md5: 0f56f9cfdf31ee9e85df641feae672f7}
 - {game: nitroplus-blasterz, exe: game.exe, size: 13094912, md5: 73ade8c2e60c743ffba737bf5c8944d1}
+- {game: nitroplus-blasterz, exe: game.exe, size: 13078528, md5: b61d9ab0e8d168eaa7f5bf0b1b5ce900}
+- {game: nitroplus-blasterz, exe: game.exe, size: 13090816, md5: da18a920c7870367582b4f6c5a44a609}
+- {game: nitroplus-blasterz, exe: game.exe, size: 13111296, md5: 37f82c4a3fff76e470b6044e7b5b3ccb}
+- {game: nitroplus-blasterz, exe: game.exe, size: 13111296, md5: 4b00623f12639ead28631a68dc11ba3f}
+- {game: nitroplus-blasterz, exe: game.exe, size: 7028736, md5: a163b6693c305b3a9d68f0ae77922d8a}
+- {game: nitroplus-blasterz, exe: game.exe, size: 9928704, md5: 5394154b870c05dfc4cadaeb92f54239}
 - {game: nobiteke-byon-byon, exe: bin/byy.exe, size: 73728, md5: acbfa69ae43197cef82adafce4ca23de}
 - {game: nosferatu-lilinor, exe: NLAM.exe, size: 650752, md5: 2ad78edf726b7c454d4972986ece6c9d}
 - {game: occ-pinball, exe: game.bin, size: 5138564, md5: a090a5428f349cdb5f7165b2005a18f1}
@@ -382,7 +420,12 @@
 - {game: percussion-master, exe: peng, size: 3057044, md5: a5d9624c4c5f5d34f14654c472b49032}
 - {game: percussion-master-kids, exe: pkids, size: 450809, md5: 5e11414d94c97624f25f83a29d98a852}
 - {game: persona-4-arena, exe: game.exe, size: 4277248, md5: b2bfc2e2de6a91e44e0e2d3556cb50c0}
+- {game: persona-4-arena, exe: game.exe, size: 4270592, md5: fd381ee5065d01a423cf95fe341828ba}
+- {game: persona-4-arena, exe: game.exe, size: 4271104, md5: 916940d3930f7a64a758c85b5ca4e68a}
 - {game: persona-4-ultimax, exe: game.exe, size: 4296192, md5: f82f349903b97d3a795b883d292fab6c}
+- {game: persona-4-ultimax, exe: game.exe, size: 4296704, md5: dd916a82da45f4c0b3120f3d03af7fea}
+- {game: persona-4-ultimax, exe: game.exe, size: 4666880, md5: dd6464998c8d9db5096d7545f7fd6b52}
+- {game: persona-4-ultimax, exe: game.exe, size: 4296704, md5: 80b24e1a4b00b7b4bf9db1cdb3f6a6b9}
 - {game: pga-tour-golf, exe: Orion/UniverShell.exe, size: 2170948, md5: 4c7df9534460dd3b28f0ff2fff8becea, marker: _Hasp/hdd32.exe, marker_size: 1495345}
 - {game: pga-tour-golf-championship-edition-ii, exe: Orion/UniverShell.exe, size: 2170948, md5: 4c7df9534460dd3b28f0ff2fff8becea, marker: _Setup/oscheck.exe, marker_size: 40960}
 - {game: pga-tour-golf-championship-edition-iii, exe: Orion/UniverShell.exe, size: 2170948, md5: 4c7df9534460dd3b28f0ff2fff8becea, marker: Orion/WTF3112.exe, marker_size: 49152}
@@ -448,6 +491,8 @@
 - {game: rolling-gunner, exe: game01.exe, size: 7171072, md5: 6d33b9c4da6ccaedcd909c7c4fbfc84b}
 - {game: samurai-shodown-180, exe: Onion/Binaries/Win64/Onion-Win64-Shipping.exe, size: 60752896, md5: 82a3915d23db411ba4b5a6b11c6f0000}
 - {game: samurai-spirits-sen, exe: launcher.exe, size: 21659648, md5: b9c8cbfda7b9a2367b1f27fce31a64bd}
+- {game: samurai-spirits-sen, exe: game.exe, size: 21659648, md5: 9af0297743f582ce7a1d4e6c808c8a79}
+- {game: samurai-spirits-sen, exe: game.exe, size: 21671936, md5: 87040d7f3a418bd9fa9baf65393b9139}
 - {game: sango-mario, exe: game/SangoMario, size: 3018324, md5: a21a1d9a37a685e82310e8fb0f854aa5}
 - {game: savage-quest, exe: SQ05/SQ/BIN/winsavage.exe, size: 62976, md5: a3c731dd9085ccfcf2b3cc1f9bef166f}
 - {game: scratch, exe: game/SWIN, size: 1801520, md5: 8f83211e47fadd258a8b48ca0dcf5643}
@@ -498,6 +543,7 @@
 - {game: spica-adventure, exe: game.exe, size: 1564672, md5: 3ab901d480b6a7a1580a12cf90b2c0ce}
 - {game: spica-adventure, exe: game.exe, size: 1564672, md5: 9e8ecd50aa94c1e79ac84d19612273de}
 - {game: spica-adventure-nesica, exe: game.exe, size: 1617920, md5: 56e791e600a9b4c13dcc3ad0b4fc4ca2}
+- {game: spica-adventure-nesica, exe: game.exe, size: 1617920, md5: cf5c35cca325929d3679a7a33c568918}
 - {game: spider-man-homecoming, exe: Game.exe, size: 18041856, md5: 7ce69c6cdaf1b51ecd4b96798fcb0a18}
 - {game: spongebob-bowling, exe: game, size: 608384, md5: 078216f1a72736f6a675df83208eb22c}
 - {game: srtv, exe: drive.elf, size: 21768228, md5: 7012a87975ea030c0ea54320370846f3}
@@ -509,6 +555,7 @@
 - {game: storm-rider, exe: all_test/game/Gold/motobike.exe, size: 2067968, md5: ef7685fc5e75ec9bc6618d3ab78e5f64}
 - {game: strania, exe: game.exe, size: 1961984, md5: 1d35727767f406be0604521e0856aa25}
 - {game: street-fighter-3-3rd-strike, exe: game.exe, size: 8884736, md5: 96fca0d08c271b571f33271471fdf8b4}
+- {game: street-fighter-3-3rd-strike, exe: game.exe, size: 8884736, md5: b607f95a158f4f6c800a339f4c72df4f}
 - {game: street-fighter-iv, exe: launcher.exe, size: 3239936, md5: d61edc19c1a0bb2abb02614bd31c9be3}
 - {game: street-fighter-v, exe: WindowsNoEditor/StreetFighterV/Binaries/Win64/StreetFighterV.exe, size: 64675840, md5: a4ca621441d26de00d810c7ab5f4e5b8}
 - {game: street-fighter-zero-3, exe: game.exe, size: 12137984, md5: 8d7563e9b5843990e199f9e84c576c50}
@@ -547,6 +594,7 @@
 - {game: the-house-of-the-dead-3, exe: exe/hod3pc.exe, size: 2228224, md5: 0228818e9412fc218fcd24bfd829a5a0}
 - {game: the-house-of-the-dead-remake, exe: The House of the Dead Remake.exe, size: 653824, md5: d5fca0b03ae64d1d0e75b795bd6cca9f}
 - {game: the-rumble-fish-2, exe: game/Game.exe, size: 2784768, md5: c42477a59a0ddb222aed0680fbf85784}
+- {game: the-rumble-fish-2, exe: game.exe, size: 51200, md5: 967bb03ef109376adace7a2ff67251b1}
 - {game: the-swarm, exe: The Swarm/the_swarm_controls.exe, size: 15852032, md5: 59a58370cfca5433547876ba02d3f45c}
 - {game: theatrhythm-final-fantasy-all-star-carnival, exe: game.exe, size: 20692992, md5: d36db9d9a374dbb8b5e246f15b769556}
 - {game: thrill-drive-4, exe: td4/td4.exe, size: 2482176, md5: 984b6cfd689035757554343e594c49c4}
@@ -567,6 +615,9 @@
 - {game: twisted-nitro-stunt-racing, exe: _Cabinet/Shell/bin/AMPlayer.exe, size: 4583424, md5: 7392c6d9089b9b004e1c002a286679ff, marker: GvrMo.exe, marker_size: 61440}
 - {game: ultimate-arctic-thunder, exe: Arctic Thunder/snow.exe, size: 901169, md5: 27a254842e60aafd702f7427198aafdb}
 - {game: ultra-street-fighter-4, exe: game.exe, size: 6007296, md5: 055dde16532b3da6360296daead747f4}
+- {game: ultra-street-fighter-4, exe: game.exe, size: 6007296, md5: d181fd18ffef0575d5d28e3aa916e090}
+- {game: ultra-street-fighter-4, exe: game.exe, size: 6007296, md5: e9ef707d973e78cd6882105774016a90}
+- {game: ultra-street-fighter-4, exe: game.exe, size: 6007296, md5: 2f9bbf7dc854c1be5467749f1a0c2ed2}
 - {game: ultrapin, exe: UPin/VisualPinball/data/exe/plfe.exe, size: 323584, md5: 6885fdbb1be93a52f83b66ed09e31c42}
 - {game: umihara-kawase-fresh, exe: App/umifresh.exe, size: 5607424, md5: 10d128b47017efe2d678f322d0e3642c}
 - {game: under-defeat-hd-plus, exe: UDX_RINGEDGE.exe, size: 2579456, md5: 4fd0b0d42d5bf0d1f7b4781862646e4c}
@@ -614,6 +665,7 @@
 - {game: worlds-largest-pacman, exe: game_dump.exec, size: 12734464, md5: 5746a6a7119c9492dd796e6e72639313}
 - {game: x-games-snowboarder, exe: sdaemon.exe, size: 13001216, md5: cfac4f9b25bc2c42a38cbafea55a7526}
 - {game: xtom-3d, exe: dosbox.exe, size: 2335744, md5: 2d37d916653dc340a96e5a67988e48e4}
+- {game: yatagarasu, exe: game.exe, size: 4533760, md5: 0a6351c3cdbedf4bc6168d91d2162ccb}
 - {game: yatagarasu, exe: game.exe, size: 4536832, md5: b6d987c92e38b2054c9d3d97995f60ee}
 - {game: yugioh-duel-terminal-6, exe: contents/exe/game.exe, size: 9220096, md5: d9d9e18a5fdf61c648ad5779f3021727}
 - {game: zombie-crisis, exe: zombie/Binaries/Win64/ZombieCrisis.exe, size: 138351616, md5: bf716185268e4096466d9dd95dff94c3}

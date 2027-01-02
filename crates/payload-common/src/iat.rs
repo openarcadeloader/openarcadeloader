@@ -55,6 +55,40 @@ pub fn game_module() -> usize {
     }
 }
 
+/// Whether the game module's import table names one of the DLLs `dlls` (any function).
+pub fn imports_any(dlls: &[&str]) -> bool {
+    let base = game_module();
+    if base == 0 {
+        return false;
+    }
+    unsafe {
+        let nt = base + read::<u32>(base, 0x3C) as usize;
+        let optional = nt + 24;
+        let data_dirs = match read::<u16>(optional, 0) {
+            0x10b => optional + 96,
+            0x20b => optional + 112,
+            _ => return false,
+        };
+        let import_rva = read::<u32>(data_dirs, IMAGE_DIRECTORY_ENTRY_IMPORT * 8) as usize;
+        let size = read::<u32>(optional, 56) as usize;
+        if import_rva == 0 || import_rva >= size {
+            return false;
+        }
+        let mut desc = base + import_rva;
+        while desc + 20 <= base + size {
+            let name_rva = read::<u32>(desc, 12) as usize;
+            if name_rva == 0 || name_rva >= size {
+                return false;
+            }
+            if dlls.iter().any(|dll| c_str_eq(base + name_rva, dll)) {
+                return true;
+            }
+            desc += 20;
+        }
+    }
+    false
+}
+
 /// Replaces the import `dll!function` of the game executable by `replacement`.
 /// Returns the original function, or `None` when the game does not import it.
 ///

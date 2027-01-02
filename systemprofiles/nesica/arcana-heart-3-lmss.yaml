@@ -5,6 +5,10 @@ name: Arcana Heart 3 Love Max Six Stars!!!!!!
 
 # Direct3D 9 game: through DXVK (default). No crypto key, no movies.
 
+# dinput8.dll, d3d9.dll, dsound.dll, d3d8thk.dll and ksuser.dll of the dump are Microsoft's (2011):
+# use wine's and DXVK (else the game ends with 0xc0000142).
+hide: [dinput8.dll, d3d9.dll, dsound.dll, d3d8thk.dll, ksuser.dll]
+
 # Buttons A B C D E: virtual top row b1-b4 = A B C D, b5 = E (FastIO Button6).
 native_map:
   b5: btn6

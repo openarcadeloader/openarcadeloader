@@ -1125,6 +1125,16 @@ pub fn dpi_aware() {
     if crate::registry::under_wine() || std::env::var("WAL_DPI_AWARE").is_ok_and(|v| v.trim() == "0") {
         return;
     }
+    // `WAL_DPI_UNAWARE_EXE=<name>,...`: left as it is in those programs only (Dragon Dance's test
+    // menu, game_test.exe: its font sized from the 144 dpi, 1.5 times too big, the lines over one
+    // another and cut at the picture's edge)
+    if let (Ok(list), Ok(exe)) = (std::env::var("WAL_DPI_UNAWARE_EXE"), std::env::current_exe())
+        && let Some(name) = exe.file_name().map(|n| n.to_string_lossy().into_owned())
+        && list.split(',').any(|e| e.trim().eq_ignore_ascii_case(&name))
+    {
+        log!("desktop: {name} left DPI unaware (WAL_DPI_UNAWARE_EXE)");
+        return;
+    }
     unsafe {
         let mut user32 = GetModuleHandleA(c"user32.dll".as_ptr().cast());
         if user32.is_null() {

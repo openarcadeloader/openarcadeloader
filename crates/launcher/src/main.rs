@@ -254,12 +254,22 @@ const ANTIVIRUS_HELP: &str = "the antivirus blocked this file. For one of the lo
     then exclude the loader's folder (see README.txt, \"Antivirus\")";
 
 fn real_main() -> Result<()> {
-    let args = parse_args()?;
+    let mut args = parse_args()?;
+    // `<image>.squashfs#<game>`: one game of an image holding several
+    let select = match args.profile.take() {
+        Some(p) => {
+            let (path, sel) = squashfs::split_selector(&p);
+            let sel = sel.map(str::to_string);
+            args.profile = Some(path.to_string());
+            sel
+        }
+        None => None,
+    };
     let dump = || args.profile.as_deref().with_context(|| format!("missing <dump>\n{USAGE}"));
     // a SquashFS image: its game's profile (read from the image, not mounted)
     let load = || -> Result<Profile> {
         let p = dump()?;
-        let p = if squashfs::is_image(Path::new(p)) { squashfs::game_id(Path::new(p))? } else { p.to_string() };
+        let p = if squashfs::is_image(Path::new(p)) { squashfs::pick_game(Path::new(p), select.as_deref())?.0.id } else { p.to_string() };
         Profile::load(&p, args.root.as_deref(), &args.layers)
     };
     match args.command.as_str() {
@@ -334,7 +344,7 @@ fn real_main() -> Result<()> {
                 }
                 p
             };
-            let suffix = split::suffix(args.split_instance);
+            let mut suffix = split::suffix(args.split_instance);
             if !squashfs::is_image(image) {
                 // (Windows: each instance's run directory is its own, `split::apply`'s prefix)
                 if suffix.is_empty() || cfg!(windows) {
@@ -350,8 +360,11 @@ fn real_main() -> Result<()> {
             }
             // mounted with its overlay for the time of the game
             let saves = load()?.path(&load()?.squashfs_saves);
+            let (game, count) = squashfs::pick_game(image, select.as_deref())?;
+            suffix = squashfs::game_suffix(&game, count) + &suffix;
             let mount = squashfs::Mount::new(image, &saves, &suffix)?;
-            let profile = Profile::load(&mount.dir().to_string_lossy(), args.root.as_deref(), &args.layers)?;
+            // (the game's own loader file: the image may hold several)
+            let profile = Profile::load(&mount.dir().join(&game.file).to_string_lossy(), args.root.as_deref(), &args.layers)?;
             // Windows: the game runs in the mounted image itself (a writable overlay): no run
             // directory, no links across volumes
             #[cfg(windows)]

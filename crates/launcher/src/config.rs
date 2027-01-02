@@ -202,6 +202,10 @@ pub struct Profile {
     /// a Banapass card of its own) or for each (`all`: no webcam).
     #[serde(default)]
     pub splitscreen_env: BTreeMap<String, BTreeMap<String, String>>,
+    /// Environment over `env` for one version of the executable, by its MD5 (the versions of a
+    /// merged image: a code patch is at another address in each).
+    #[serde(default)]
+    pub exe_env: BTreeMap<String, BTreeMap<String, String>>,
     /// Split screen: the executable of an instance (`"1"`), relative to the dump's root, in place
     /// of its `.windowsloader` one (Mario Party's center beside its satellites).
     #[serde(default)]
@@ -686,6 +690,14 @@ impl Profile {
         // Wine's Z: drive is the Linux root; on Windows the path itself
         profile.exe = if cfg!(windows) { exe.display().to_string() } else { format!("Z:{}", exe.display()) }.replace('/', "\\");
         profile.exe_depth = dump.exe.components().count() - 1;
+        // this version of the executable's own settings
+        if !profile.exe_env.is_empty()
+            && let Ok(md5) = crate::exe_index::file_md5(&exe)
+            && let Some((_, env)) = profile.exe_env.iter().find(|(k, _)| k.eq_ignore_ascii_case(&md5))
+        {
+            let env = env.clone();
+            profile.env.extend(env);
+        }
         Ok(profile)
     }
 
@@ -1607,10 +1619,10 @@ options:
     const OUTPUTS: &str = crate::net_outputs::ENV;
     const OUTPUTS_PORT: &str = crate::net_outputs::PORT_ENV;
 
-    /// The keys of the profile's Common group (first).
+    /// The keys of the profile's Common group (first), without the Windows-only vsync option.
     fn common_keys(p: &Profile) -> Vec<&str> {
         assert_eq!(p.options[0].title.as_deref(), Some("Common"));
-        p.options[0].options.iter().map(|o| o.key.as_str()).collect()
+        p.options[0].options.iter().map(|o| o.key.as_str()).filter(|k| *k != VSYNC_ENV).collect()
     }
 
     #[test]
@@ -1744,7 +1756,7 @@ options:
         let p = load("system: konami\nenv: {WAL_CROSSHAIR: \"1\"}\n");
         assert_eq!(p.env.get(FREEPLAY_ENV).map(String::as_str), Some("1"));
         assert_eq!(p.options.len(), 1);
-        let keys: Vec<&str> = p.options[0].options.iter().map(|o| o.key.as_str()).collect();
+        let keys: Vec<&str> = p.options[0].options.iter().map(|o| o.key.as_str()).filter(|k| *k != VSYNC_ENV).collect();
         assert_eq!(keys, [CROSSHAIR_ENV, FREEPLAY_ENV, VOLUME_ENV, SCALING_ENV, "WAL_FSR_SHARPNESS", SHADER_ENV, "WAL_CRT_LINES", "WAL_SHADER_FILE", OUTPUTS, OUTPUTS_PORT, "WAL_OUTPUTS_RECOIL_ON", "WAL_OUTPUTS_RECOIL_OFF", "WAL_OUTPUTS_DAMAGED"]);
         // another system: not shown
         assert_eq!(common_keys(&load("system: typex\n")), [VOLUME_ENV, SCALING_ENV, "WAL_FSR_SHARPNESS", SHADER_ENV, "WAL_CRT_LINES", "WAL_SHADER_FILE", OUTPUTS, OUTPUTS_PORT, "WAL_OUTPUTS_RECOIL_ON", "WAL_OUTPUTS_RECOIL_OFF", "WAL_OUTPUTS_DAMAGED"]);

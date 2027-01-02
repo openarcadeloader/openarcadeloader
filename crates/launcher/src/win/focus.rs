@@ -14,11 +14,14 @@
 //! input queue before activating the game's window.
 
 use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM, RECT};
 use windows_sys::Win32::System::Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS};
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{KEYEVENTF_KEYUP, VK_MENU, keybd_event};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     ASFW_ANY, AllowSetForegroundWindow, BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindow, GetWindowRect,
     GetWindowLongW, GetWindowThreadProcessId, GW_OWNER, GWL_EXSTYLE, IsWindowVisible, PostMessageW, SetForegroundWindow, SwitchToThisWindow, WM_CLOSE,
@@ -38,7 +41,9 @@ pub struct Focus {
     start: Instant,
     last: Instant,
     /// The windows brought to the front so far.
-    brought: HashSet<usize>,
+    brought: Arc<Mutex<HashSet<usize>>>,
+    /// A window operation of the worker thread still runs: none started meanwhile.
+    busy: Arc<AtomicBool>,
 }
 
 /// Whether the game's window is brought to the front: not during the first seconds when one
@@ -178,7 +183,23 @@ impl Focus {
     pub fn new(pid: u32) -> Option<Focus> {
         unsafe { AllowSetForegroundWindow(ASFW_ANY) };
         let now = Instant::now();
-        Some(Focus { root: pid, start: now, last: now, brought: HashSet::new() })
+        Some(Focus { root: pid, start: now, last: now, brought: Arc::default(), busy: Arc::default() })
+    }
+
+    /// Runs `job` on a worker thread: activating another process's window sends it messages
+    /// and blocks until its thread answers, forever when that one never pumps them (Chaos
+    /// Breaker, Dark Awake, Homura, Dragon Dance: the launcher's loop, which sends the game its
+    /// input, stopped in `BringWindowToTop`, and the game got none). Skipped while the previous
+    /// job has not returned.
+    fn background(&self, job: impl FnOnce() + Send + 'static) {
+        if self.busy.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let busy = self.busy.clone();
+        std::thread::spawn(move || {
+            job();
+            busy.store(false, Ordering::Release);
+        });
     }
 
     /// Called from the launcher's loop.
@@ -199,18 +220,23 @@ impl Focus {
         if game_in_front {
             // the game's foreground window under another one all the same (Master Sniper behind
             // the desktop's file manager): raised, once
-            if self.brought.insert(foreground as usize) {
-                unsafe { BringWindowToTop(foreground) };
+            if self.brought.lock().unwrap().insert(foreground as usize) {
+                let window = foreground as usize;
+                self.background(move || unsafe {
+                    BringWindowToTop(window as HWND);
+                });
             }
             return;
         }
         let mut search = Search { pids, best: None };
         unsafe { EnumWindows(Some(each_window), &mut search as *mut Search as LPARAM) };
         let Some((window, _)) = search.best else { return };
-        if !should_bring(game_in_front, self.start.elapsed(), self.brought.contains(&(window as usize))) {
+        if !should_bring(game_in_front, self.start.elapsed(), self.brought.lock().unwrap().contains(&(window as usize))) {
             return;
         }
-        unsafe {
+        let (window, foreground, brought) = (window as usize, foreground as usize, self.brought.clone());
+        self.background(move || unsafe {
+            let (window, foreground) = (window as HWND, foreground as HWND);
             let fg_thread = if foreground.is_null() { 0 } else { GetWindowThreadProcessId(foreground, std::ptr::null_mut()) };
             let me = GetCurrentThreadId();
             let attached = fg_thread != 0 && fg_thread != me && AttachThreadInput(me, fg_thread, 1) != 0;
@@ -219,6 +245,16 @@ impl Focus {
             if attached {
                 AttachThreadInput(me, fg_thread, 0);
             }
+            // the foreground lock lets the process that just received input take the
+            // foreground: a synthetic Alt tap counts as such (a game's test menu started by its
+            // stub long after the launch stayed behind, inactive: its Direct3D framework draws
+            // only while active, a white window)
+            if !ok {
+                keybd_event(VK_MENU as u8, 0, 0, 0);
+                keybd_event(VK_MENU as u8, 0, KEYEVENTF_KEYUP, 0);
+                BringWindowToTop(window);
+                ok = SetForegroundWindow(window) != 0;
+            }
             // last, the way Alt+Tab switches: the launcher started from afar (a scheduled
             // task) had the two above refused while another program's window kept the front
             if !ok {
@@ -226,13 +262,13 @@ impl Focus {
                 ok = GetForegroundWindow() == window;
             }
             // each window logged once
-            if ok && self.brought.insert(window as usize) {
+            if ok && brought.lock().unwrap().insert(window as usize) {
                 eprintln!("launcher: game window {:#x} brought to the front", window as usize);
             } else if !ok {
                 static FAILED: std::sync::Once = std::sync::Once::new();
                 FAILED.call_once(|| eprintln!("launcher: game window {:#x} not brought to the front (window {:#x} keeps it)", window as usize, foreground as usize));
             }
-        }
+        });
     }
 }
 
