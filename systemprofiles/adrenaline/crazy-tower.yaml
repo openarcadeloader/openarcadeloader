@@ -9,6 +9,15 @@
 system: adrenaline
 name: Crazy Tower
 
+# The 32-bit original (Unity 5, `Game.exe`: the exe index's second entry) has the cabinet's four
+# 2560x800 displays in one window, its camera clearing to black: the payload (`sky.rs`) runs it at
+# its player's 1280x800 view and draws the camera's own purple nebula behind it. `auto`: on in
+# that build only (userprofiles: "0" off). WAL_ADRENALINE_CENTER ("1": the viewports narrowed, the edges
+# black) is off: it moves the game's own framing.
+env:
+  WAL_ADRENALINE_SKY: "auto"
+  WAL_ADRENALINE_ZOOM: "auto"
+
 dll_overrides:
   # the game's pads (BFG: XInput, the joysticks of the template's other games): the payload
   xinput1_3: "n,b"

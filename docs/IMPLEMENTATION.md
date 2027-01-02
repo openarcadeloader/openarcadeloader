@@ -11794,6 +11794,18 @@ profile's `files/crazy-tower/layout.reg` sets it to 0 at each launch (all four u
   during play.
 - **Payload loading.** Unity loads `xinput1_3.dll` at start: no `payload_loader` (loaded at
   the entry point, Mono aborted at its start: exception 0xe0000001 in `mono-2.0-bdwgc.dll`).
+- **The 32-bit original** (Unity 5, `Game.exe` of March 2017, build 059386, `Game_Data` beside it; the
+  exe index's second `crazy-tower` entry, the same profile). It is the cabinet's four displays in
+  one window: `Screen.SetResolution(5120, 800)`, each display's `GameplayCamera` / `UICamera` pair
+  (`targetDisplay` 0-3) at 2560x800, the player's 1280x800 view in the middle and 640 pixels of
+  scenery on each side; both cameras clear to solid black, so the camera's `Skybox` (a purple
+  nebula; the scene's `sky.mat` is a stock sky cubemap that shows the ground from this angle) never
+  draws. `sky.rs` (`WAL_ADRENALINE_SKY`, `WAL_ADRENALINE_ZOOM`, `WAL_ADRENALINE_CENTER`; the profile's
+  `auto`: on in the 32-bit build only) runs from the payload's message peek on the thread owning the
+  window (`input_filter::set_tick`): cameras clearing to a colour clear to the skybox, and the screen
+  is set to 1280x800 (`Screen.SetResolution` called from the main thread, the loader scaling the
+  picture to the window; `CENTER` narrows the cameras' viewports instead, the sides hidden in a
+  2560x800 picture). No town or sky art of the photographed "Stack Builder" cabinet is in this build.
 - **Open.** The operator menu's panel is white, only its selected line drawn (the rebuild's
   UI); its settings work.
 

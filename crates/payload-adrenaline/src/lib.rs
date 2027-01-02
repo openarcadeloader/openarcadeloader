@@ -85,6 +85,7 @@ mod kaboom;
 mod matrix;
 mod mouse;
 mod screen;
+mod sky;
 #[cfg(target_pointer_width = "32")]
 mod pqmt;
 mod rs232;
@@ -322,6 +323,7 @@ pub extern "system" fn DllMain(_module: HINSTANCE, reason: u32, _reserved: *mut 
         }
         // Shooty Skies' joysticks: the keys the payload posts
         wal_payload_common::input_filter::init(unity, stick_keys::key_held);
+        wal_payload_common::input_filter::set_tick(sky::frame);
         stick_keys::init();
         // Candy Crush Arcade: the touch screen played with the mouse
         if mouse::enabled() {
@@ -373,6 +375,7 @@ const ERROR_DEVICE_NOT_CONNECTED: u32 = 1167;
 
 #[unsafe(no_mangle)]
 pub extern "system" fn XInputGetState(_index: u32, _state: *mut c_void) -> u32 {
+    sky::frame();
     ERROR_DEVICE_NOT_CONNECTED
 }
 

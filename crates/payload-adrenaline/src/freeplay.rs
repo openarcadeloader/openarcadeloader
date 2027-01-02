@@ -39,6 +39,8 @@ pub fn set(m: &Mono, core: mono::P) {
     }
     let offset = m.offset(credits);
     let was = unsafe { mono::read::<i32>(save, offset) };
+    static SEEN: std::sync::Once = std::sync::Once::new();
+    SEEN.call_once(|| log!("adrenaline: free play: credits per game is {was}"));
     let want = match (on, was) {
         (true, _) => 0,
         (false, 0) => 1,

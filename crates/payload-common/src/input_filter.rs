@@ -420,10 +420,22 @@ pub fn post_scan(hwnd: P, vk: u16, scan: u8, down: bool) {
     unsafe { PostMessageW(hwnd, if down { WM_KEYDOWN } else { WM_KEYUP }, vk as usize, lparam) };
 }
 
+/// A function called at each message peek of the game (a Unity game's main thread pumps its
+/// messages every frame), set by [`set_tick`].
+static TICK: std::sync::OnceLock<fn()> = std::sync::OnceLock::new();
+
+/// Registers `f`, called at each message peek of the game, from any thread (`f` checks its own).
+pub fn set_tick(f: fn()) {
+    let _ = TICK.set(f);
+}
+
 type PeekMessage = unsafe extern "system" fn(*mut MSG, P, u32, u32, u32) -> i32;
 type GetMessage = unsafe extern "system" fn(*mut MSG, P, u32, u32) -> i32;
 
 unsafe fn peek(orig: &AtomicUsize, msg: *mut MSG, hwnd: P, min: u32, max: u32, remove: u32) -> i32 {
+    if let Some(tick) = TICK.get() {
+        tick();
+    }
     let f: PeekMessage = unsafe { std::mem::transmute(orig.load(Ordering::Relaxed)) };
     let r = unsafe { f(msg, hwnd, min, max, remove) };
     if r != 0 {
